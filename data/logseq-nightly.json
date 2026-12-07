@@ -1,22 +1,22 @@
 {
-  "tag": "nightly-20261206",
-  "publishedAt": "2026-12-06T07:19:13Z",
+  "tag": "nightly-20261207",
+  "publishedAt": "2026-12-07T08:00:21Z",
   "assets": {
     "x86_64-linux": {
-      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261206/logseq-linux-x64-2.0.4-alpha%2Bnightly.20261206.tar.gz",
-      "sha256": "sha256-axugoT79gMco8NiK16JjkqPHlIdXNkGQhWlyK7b/M9M="
+      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261207/logseq-linux-x64-2.0.4-alpha%2Bnightly.20261207.tar.gz",
+      "sha256": "sha256-n/7lYVe3CAyHYt8oFflU/xw8bkd+D1rYS/dPVwqNfyk="
     },
     "aarch64-linux": {
-      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261206/logseq-linux-arm64-2.0.4-alpha%2Bnightly.20261206.tar.gz",
-      "sha256": "sha256-Z3qdJnORjIr7u1UkcG6IDstSLcMjZ18XaKECyM/ySWw="
+      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261207/logseq-linux-arm64-2.0.4-alpha%2Bnightly.20261207.tar.gz",
+      "sha256": "sha256-Nci8WvkdORPtJ08kFuSSqYDGaHxOyokTGau2OAwcKik="
     },
     "aarch64-darwin": {
-      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261206/logseq-darwin-arm64-2.0.4-alpha%2Bnightly.20261206.tar.gz",
-      "sha256": "sha256-MBST2PT2SLhVDfkQjnDzBk76/Nx+oV2jMlzEJCMZ/vw="
+      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261207/logseq-darwin-arm64-2.0.4-alpha%2Bnightly.20261207.tar.gz",
+      "sha256": "sha256-GLZskuwIhlsou2l1E7j0gbfTpT2GHWPJrjNuoqm/bsU="
     }
   },
   "logseqRev": "8ed91f3f44139b2e8e839c3865db8d89ff8a95e6",
-  "logseqVersion": "2.0.4-alpha+nightly.20261206",
+  "logseqVersion": "2.0.4-alpha+nightly.20261207",
   "cliSrcHash": "sha256-SNRjSih2wakXKxWpgTH47Amh1UjTFX76iF5Dj706CAA=",
   "cliOpamPinOverrides": [
     {
@@ -40,7 +40,7 @@
   "cliPnpmDepsHash": "sha256-6V2jTXdDaEYUyktYlQGKh9swWhsAOFXoKDXTJcEOx8g=",
   "cliBundlePnpmDepsHash": "sha256-EWSyhc/6oJGMqz1vcfspJiOuQSzqTRS3Oyy/Fpg7Jrk=",
   "cliCljDepsHash": "sha256-GmbIc6UKPM9ekCu2Kp8EzHRO3jKq0XPdxaI17WRrqJY=",
-  "cliVersion": "2.0.4-alpha+nightly.20261206",
+  "cliVersion": "2.0.4-alpha+nightly.20261207",
   "toolchain": {
     "node": "24",
     "pnpm": "10.33.0",
