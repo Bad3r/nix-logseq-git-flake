@@ -1664,6 +1664,7 @@
       "melange-transit-melange",
       "melange-edn-melange",
       "melange-fest",
+      "stm_spec_melange",
       "rrbvec",
       "humanize",
       {
@@ -1705,12 +1706,16 @@
         "git+https://github.com/logseq/melange-transit.git#38ca92e299cf34c897d9a44091fe86e55b1315ee"
       ],
       [
+        "stm_spec_melange.dev",
+        "git+https://github.com/logseq/stm_spec.git#616e92496246592318b08d20d517e55a02fb3f42"
+      ],
+      [
         "humanize.dev",
         "git+https://github.com/rcmerci/humanize.git#747879af704dff4dd1897bc0f9a53a361071371c"
       ],
       [
         "rrbvec.dev",
-        "git+https://github.com/logseq/rrbvec.git#dd5ce904f91d53235b5136f7a771f3f074c3971d"
+        "git+https://github.com/logseq/rrbvec.git#e1477948b50e6d8d44f9af4222e3cfa201fcd20b"
       ]
     ],
     "synopsis": "A short synopsis",
@@ -4512,7 +4517,7 @@
     "opam-version": "2.0",
     "src": {
       "hash": "sha256-zYT7cMMWJivVSB6H/vUDnaajvUOYddh0MF2Zu/wIGq0=",
-      "rev": "dd5ce904f91d53235b5136f7a771f3f074c3971d",
+      "rev": "e1477948b50e6d8d44f9af4222e3cfa201fcd20b",
       "subdir": "/",
       "url": "https://github.com/logseq/rrbvec.git"
     },
@@ -4772,6 +4777,92 @@
     "x-maintenance-intent": [
       "(latest)"
     ]
+  },
+  "stm_spec_melange": {
+    "authors": [
+      "Logseq"
+    ],
+    "bug-reports": "https://github.com/logseq/stm_spec/issues",
+    "build": [
+      {
+        "conditions": [
+          {
+            "id": "dev"
+          }
+        ],
+        "val": [
+          "dune",
+          "subst"
+        ]
+      },
+      [
+        "dune",
+        "build",
+        "-p",
+        {
+          "id": "name"
+        },
+        "-j",
+        {
+          "id": "jobs"
+        },
+        "@install",
+        {
+          "conditions": [
+            {
+              "id": "with-test"
+            }
+          ],
+          "val": "@runtest"
+        },
+        {
+          "conditions": [
+            {
+              "id": "with-doc"
+            }
+          ],
+          "val": "@doc"
+        }
+      ]
+    ],
+    "depends": [
+      {
+        "conditions": [
+          {
+            "arg": "3.8",
+            "prefix_relop": "geq"
+          }
+        ],
+        "val": "dune"
+      },
+      "ocaml",
+      "melange",
+      {
+        "conditions": [
+          {
+            "id": "with-doc"
+          }
+        ],
+        "val": "odoc"
+      }
+    ],
+    "dev-repo": "git+https://github.com/logseq/stm_spec.git",
+    "files-contents": {},
+    "homepage": "https://github.com/logseq/stm_spec",
+    "isLocal": true,
+    "maintainer": [
+      "Logseq <https://github.com/logseq/stm_spec/issues>"
+    ],
+    "name": "stm_spec_melange",
+    "opam-version": "2.0",
+    "src": {
+      "hash": "sha256-6wUbBVNGouB7l/slOBS5fsWbpmFCEM7AUTqvogd/F/4=",
+      "rev": "616e92496246592318b08d20d517e55a02fb3f42",
+      "subdir": "/",
+      "url": "https://github.com/logseq/stm_spec.git"
+    },
+    "synopsis": "Pure reducer interface for Melange",
+    "version": "dev"
   },
   "yojson": {
     "authors": [
