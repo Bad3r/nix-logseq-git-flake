@@ -1,23 +1,23 @@
 {
-  "tag": "nightly-20261210",
-  "publishedAt": "2026-12-10T14:25:27Z",
+  "tag": "nightly-20261211",
+  "publishedAt": "2026-12-11T15:04:27Z",
   "assets": {
     "x86_64-linux": {
-      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261210/logseq-linux-x64-2.0.4-alpha%2Bnightly.20261210.tar.gz",
-      "sha256": "sha256-QkOVtZJWniA5FIVJkzIxyeKPRNv0eBonSc942yakwWA="
+      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261211/logseq-linux-x64-2.0.4-alpha%2Bnightly.20261211.tar.gz",
+      "sha256": "sha256-jrJnNUJeyeVyrr7wV0SSMmevURKBRbqNepzySQBNH3s="
     },
     "aarch64-linux": {
-      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261210/logseq-linux-arm64-2.0.4-alpha%2Bnightly.20261210.tar.gz",
-      "sha256": "sha256-I/PddVLu5TeEi0VkAPhJ5vT9lf8cGnPZC5t4pNIazkA="
+      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261211/logseq-linux-arm64-2.0.4-alpha%2Bnightly.20261211.tar.gz",
+      "sha256": "sha256-1pBDTv3JFsAIClZgt5amdDynAg4hWW0R026troB5LFg="
     },
     "aarch64-darwin": {
-      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261210/logseq-darwin-arm64-2.0.4-alpha%2Bnightly.20261210.tar.gz",
-      "sha256": "sha256-zSV5Jxztq62HGeXFHVKo83LX3raF9iKCG+RlsVEnGQs="
+      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261211/logseq-darwin-arm64-2.0.4-alpha%2Bnightly.20261211.tar.gz",
+      "sha256": "sha256-5PWXB2NFL2QxP+/qf1hRJzPWOmOgiL4gQtKVsxkQssM="
     }
   },
-  "logseqRev": "fc2c56a8c2e12ab2f2cfba4448e01df652b68b07",
-  "logseqVersion": "2.0.4-alpha+nightly.20261210",
-  "cliSrcHash": "sha256-7+BwcugOHBySbISZP7m5AY0qF5eJK6BuqbsYaL7wkaU=",
+  "logseqRev": "da0ec280f674699940bf781d36bf9c54ad6a4a47",
+  "logseqVersion": "2.0.4-alpha+nightly.20261211",
+  "cliSrcHash": "sha256-oyVJpTE2crub/4bm/IYN00jrUActFkKyBS/HKqmMiw8=",
   "cliOpamPinOverrides": [
     {
       "from": "git+https://github.com/logseq/melange-edn.git#main",
@@ -36,11 +36,11 @@
       "to": "git+https://github.com/rcmerci/humanize.git#747879af704dff4dd1897bc0f9a53a361071371c"
     }
   ],
-  "cliOpamDefsRev": "fc2c56a8c2e12ab2f2cfba4448e01df652b68b07",
+  "cliOpamDefsRev": "da0ec280f674699940bf781d36bf9c54ad6a4a47",
   "cliPnpmDepsHash": "sha256-6V2jTXdDaEYUyktYlQGKh9swWhsAOFXoKDXTJcEOx8g=",
   "cliBundlePnpmDepsHash": "sha256-EWSyhc/6oJGMqz1vcfspJiOuQSzqTRS3Oyy/Fpg7Jrk=",
   "cliCljDepsHash": "sha256-GmbIc6UKPM9ekCu2Kp8EzHRO3jKq0XPdxaI17WRrqJY=",
-  "cliVersion": "2.0.4-alpha+nightly.20261210",
+  "cliVersion": "2.0.4-alpha+nightly.20261211",
   "toolchain": {
     "node": "24",
     "pnpm": "10.33.0",
