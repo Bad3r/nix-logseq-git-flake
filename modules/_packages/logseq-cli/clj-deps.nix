@@ -47,10 +47,15 @@ stdenv.mkDerivation {
     export GIT_CONFIG_NOSYSTEM=1
     mkdir -p "$HOME"
 
+    # Maven Central answers GitHub-hosted runners with persistent 429s, so
+    # resolve `central` through Google's mirror of it. The output drops the
+    # resolver files that record the repo URL, so the hash does not change.
+    sdeps='{:mvn/local-repo "'"$TMPDIR"'/m2" :mvn/repos {"central" {:url "https://maven-central.storage-download.googleapis.com/maven2/"}}}'
+
     # `-A:cljs -P` mirrors upstream CI (.github/workflows/deps-cli.yml): it
     # downloads the full classpath (Maven jars + git libs) without running a
     # build. The deps/* local roots ship in `src`, so only remote deps fetch.
-    clojure -Sdeps "{:mvn/local-repo \"$TMPDIR/m2\"}" -A:cljs -P
+    clojure -Sdeps "$sdeps" -A:cljs -P
 
     runHook postBuild
   '';
