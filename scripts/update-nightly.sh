@@ -248,26 +248,39 @@ echo "::endgroup::"
 # unrelated builds in parallel (`logseq-cli` transitively pulls in
 # both cliPnpmDeps and cliCljDeps; building one passthru attr forces
 # Nix to evaluate only that subgraph).
+# A failure without a `got:` line means the fetch itself broke. Maven
+# Central has answered GitHub runners with transient 429s and 404s for
+# artifacts it serves, so such a failure is retried with backoff before
+# the run gives up.
 extract_hash_from_build_failure() {
   local field="$1"
   local target="$2"
-  set +e
-  local output
-  output=$(nix build ".#${target}" 2>&1)
-  local exit_code=$?
-  set -e
-  if [ "$exit_code" -eq 0 ]; then
-    echo "ERROR: build of $target succeeded with placeholder $field — should not happen" >&2
-    return 1
-  fi
-  local hash
-  hash=$(echo "$output" | sed -n 's/.*got: *\(sha256-[A-Za-z0-9+/=]\{44\}\).*/\1/p' | head -1)
-  if [ -z "$hash" ]; then
-    echo "ERROR: could not extract $field from build output" >&2
-    echo "$output" >&2
-    return 1
-  fi
-  echo "$hash"
+  local max_attempts=3
+  local attempt output exit_code hash
+  for ((attempt = 1; attempt <= max_attempts; attempt++)); do
+    set +e
+    output=$(nix build ".#${target}" 2>&1)
+    exit_code=$?
+    set -e
+    if [ "$exit_code" -eq 0 ]; then
+      echo "ERROR: build of $target succeeded with placeholder $field — should not happen" >&2
+      return 1
+    fi
+    hash=$(echo "$output" | sed -n 's/.*got: *\(sha256-[A-Za-z0-9+/=]\{44\}\).*/\1/p' | head -1)
+    if [ -n "$hash" ]; then
+      echo "$hash"
+      return 0
+    fi
+    if [ "$attempt" -lt "$max_attempts" ]; then
+      local delay=$((30 * 3 ** (attempt - 1)))
+      echo "::warning title=$field fetch failed::attempt $attempt/$max_attempts of $target failed without a hash; retrying in ${delay}s" >&2
+      echo "$output" | tail -n 25 >&2
+      sleep "$delay"
+    fi
+  done
+  echo "ERROR: could not extract $field from build output after $max_attempts attempts" >&2
+  echo "$output" >&2
+  return 1
 }
 
 # ── Phase 5: Resolve cliPnpmDepsHash ────────────────────────────────
