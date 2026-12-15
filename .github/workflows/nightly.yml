@@ -2,7 +2,9 @@ name: Nightly Build
 
 on:
   schedule:
-    - cron: "0 0 * * *"
+    # Off the top of the hour: GitHub delays or drops schedules at :00, and
+    # the 00:00 slot was starting 13-14 h late into peak macOS arm64 demand.
+    - cron: "23 3 * * *"
   workflow_dispatch:
     inputs:
       logseq_branch:
