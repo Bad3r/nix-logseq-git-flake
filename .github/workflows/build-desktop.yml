@@ -184,7 +184,7 @@ jobs:
         id: ocaml
         run: |
           set -euo pipefail
-          version="$(git -C logseq-src show HEAD:cli/logseq-cli.opam | bash scripts/resolve-ocaml-version.sh)"
+          version="$(git -C logseq-src show HEAD:cli/logseq-cli.opam | bash scripts/resolve-ocaml-version.sh --git logseq-src)"
           echo "version=${version}" >>"$GITHUB_OUTPUT"
 
       # Temporary upstream fixes tracked under patches/; each patch header

@@ -110,7 +110,7 @@ OPAM_RAW_URL="https://raw.githubusercontent.com/logseq/logseq/${LOGSEQ_REV}/cli/
 OPAM_TMP="$(mktemp)"
 trap 'rm -f "$OPAM_TMP"' EXIT
 curl -fsSL "$OPAM_RAW_URL" -o "$OPAM_TMP"
-OCAML_VERSION="$(bash scripts/resolve-ocaml-version.sh <"$OPAM_TMP")"
+OCAML_VERSION="$(bash scripts/resolve-ocaml-version.sh --rev "$LOGSEQ_REV" <"$OPAM_TMP")"
 echo "  ocamlVersion=$OCAML_VERSION"
 CLI_OPAM_PIN_OVERRIDES="[]"
 # pin-depends URLs are the only git+<proto>://...#<frag> tokens; dev-repo carries no
