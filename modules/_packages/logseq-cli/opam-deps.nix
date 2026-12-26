@@ -121,6 +121,24 @@ let
     inherit pkgs;
     sourceMap.${projectName} = cliProject;
   } defsFile;
+  # Inria serves an HTML busy page for this archive. Remove this override once
+  # the original URL reliably returns the archive or the solve uses a new URL.
+  menhirArchive = "https://gitlab.inria.fr/fpottier/menhir/-/archive/20260209/archive.tar.gz";
+  menhirPackages = lib.filterAttrs (_: def: (def.url.section.src or null) == menhirArchive) defs;
+  menhirSource =
+    name: def:
+    let
+      invalid = throw "${name}: expected one SHA-512 checksum for ${menhirArchive}.";
+      checksum = lib.findSingle (
+        entry: builtins.isString entry && builtins.match "sha512=[0-9a-f]{128}" entry != null
+      ) invalid invalid (lib.toList (def.url.section.checksum or [ ]));
+      sha512 = lib.removePrefix "sha512=" checksum;
+    in
+    pkgs.fetchurl {
+      name = "menhir-20260209.tar.gz";
+      url = "https://opam.ocaml.org/cache/sha512/${builtins.substring 0 2 sha512}/${sha512}";
+      inherit sha512;
+    };
   # melc locates its own stdlib relative to its binary: `melc -where` yields
   # $out/lib/melange/{melange,js/melange}. opam-nix installs OCaml libraries
   # under OCAMLFIND_DESTDIR ($out/lib/ocaml/<ver>/site-lib) instead.
@@ -145,6 +163,12 @@ let
         opam__ocaml_config__share = null;
       });
     }
+    // lib.mapAttrs (
+      name: def:
+      prev.${name}.overrideAttrs (_: {
+        src = menhirSource name def;
+      })
+    ) menhirPackages
   );
   # Take the closure from the resolved root package rather than naming each
   # library: buildInputs is opam-nix's own mapping of cli/logseq-cli.opam
