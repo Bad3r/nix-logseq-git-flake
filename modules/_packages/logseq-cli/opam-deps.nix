@@ -120,7 +120,8 @@ let
   # $out/lib/melange/{melange,js/melange}. opam-nix installs OCaml libraries
   # under OCAMLFIND_DESTDIR ($out/lib/ocaml/<ver>/site-lib) instead.
   scope = baseScope.overrideScope (
-    _final: prev: {
+    _final: prev:
+    {
       melange = prev.melange.overrideAttrs (old: {
         postInstall = (old.postInstall or "") + ''
           if [ ! -d "$OCAMLFIND_DESTDIR/melange" ]; then
@@ -129,6 +130,14 @@ let
           fi
           ln -s "$OCAMLFIND_DESTDIR/melange" "$out/lib/melange"
         '';
+      });
+    }
+    # OCaml 5.5.2 ships gen_ocaml_config.ml itself. The opam-nix overlay
+    # (afacdaa2) still reads the share path from the separate ocaml-config
+    # package. Remove this override once opam-nix handles its absence.
+    // lib.optionalAttrs (!(defs ? ocaml-config)) {
+      ocaml = prev.ocaml.overrideAttrs (_: {
+        opam__ocaml_config__share = null;
       });
     }
   );
