@@ -272,15 +272,15 @@ jobs:
             accept-flake-config = true
             fallback = true
 
-      # Match the OCaml and Dune versions on restore. Include the lockfile in
-      # the primary key because it pins the Nix-provided opam.
+      # Restored switches can retain deleted or repointed source pins. Match the
+      # opam files on restore while allowing lock-only changes to reuse a switch.
       - name: Cache opam state
         uses: actions/cache@v5
         with:
           path: ~/.opam
-          key: desktop-v2-${{ runner.os }}-${{ runner.arch }}-opam-${{ steps.ocaml.outputs.version }}-dune-${{ needs.resolve-revision.outputs.dune_version }}-${{ hashFiles('flake.lock', 'logseq-src/cli/*.opam') }}
+          key: desktop-v2-${{ runner.os }}-${{ runner.arch }}-opam-${{ steps.ocaml.outputs.version }}-dune-${{ needs.resolve-revision.outputs.dune_version }}-deps-${{ hashFiles('logseq-src/cli/*.opam') }}-${{ hashFiles('flake.lock') }}
           restore-keys: |
-            desktop-v2-${{ runner.os }}-${{ runner.arch }}-opam-${{ steps.ocaml.outputs.version }}-dune-${{ needs.resolve-revision.outputs.dune_version }}-
+            desktop-v2-${{ runner.os }}-${{ runner.arch }}-opam-${{ steps.ocaml.outputs.version }}-dune-${{ needs.resolve-revision.outputs.dune_version }}-deps-${{ hashFiles('logseq-src/cli/*.opam') }}-
 
       # The CLI front-end is OCaml compiled via Melange since logseq/logseq
       # dbd220c95d (https://github.com/logseq/logseq/commit/dbd220c95d);
