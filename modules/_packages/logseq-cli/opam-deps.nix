@@ -1,6 +1,7 @@
 {
   cliOpamDefsRev,
   cliOpamPinOverrides,
+  duneVersion,
   lib,
   logseqRev,
   ocamlVersion,
@@ -18,6 +19,7 @@
 # from nixpkgs, so opam-nix builds each dependency from the pinned
 # opam-repository (flake input) as its own derivation. The manifest's
 # toolchain.ocaml records the compiler declared by the pinned cli/logseq-cli.opam.
+# toolchain.dune mirrors the upstream native build pin (logseq/logseq 0f29469803).
 #
 # The solve is materialized: resolving through buildOpamProject is
 # import-from-derivation, so every evaluation of logseq-cli (including a
@@ -95,22 +97,25 @@ let
           "${cliProject}"
           {
             ocaml-base-compiler = ocamlVersion;
-            # Match the native upstream builds (logseq/logseq 0f29469803).
-            dune = "3.24.2";
+            dune = duneVersion;
           };
     }) opamDefsSystems
   );
   defs = lib.importJSON ./opam-defs.json;
-  # The committed solve, not ocamlVersion, picks the compiler that
-  # builds, so a bump without a re-solve would otherwise keep the old one.
+  # The committed solve determines the versions used at build time.
   solvedCompiler = defs.ocaml-base-compiler.version or null;
+  solvedDune = defs.dune.version or "missing";
   defsFile =
     lib.throwIf (solvedCompiler != ocamlVersion)
       "opam-defs.json was solved with ocaml-base-compiler ${toString solvedCompiler}, not manifest toolchain.ocaml ${ocamlVersion}; re-solve with scripts/update-nightly.sh Phase 4b, or copy the jq -S output of .#logseq-cli.opamDefs without __opam_nix_env into opam-defs.json."
       (
-        builtins.toFile "logseq-cli-opam-defs-${system}.json" (
-          builtins.toJSON (defs // { __opam_nix_env = platformEnv system; })
-        )
+        lib.throwIf (solvedDune != duneVersion)
+          "opam-defs.json Dune version is ${solvedDune}. Manifest toolchain.dune requires ${duneVersion}. Re-solve with scripts/update-nightly.sh Phase 4b or regenerate with .#logseq-cli.opamDefs."
+          (
+            builtins.toFile "logseq-cli-opam-defs-${system}.json" (
+              builtins.toJSON (defs // { __opam_nix_env = platformEnv system; })
+            )
+          )
       );
   baseScope = on.materializedDefsToScope {
     inherit pkgs;

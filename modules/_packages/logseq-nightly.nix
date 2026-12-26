@@ -35,6 +35,7 @@ let
       cliVersion
       logseqRev
       ;
+    duneVersion = manifest.toolchain.dune;
     ocamlVersion = manifest.toolchain.ocaml;
     inherit
       cliPatches

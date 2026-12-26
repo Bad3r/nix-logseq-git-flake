@@ -145,13 +145,17 @@ if [ "$TOOLCHAIN" = "null" ] || [ -z "$TOOLCHAIN" ]; then
   echo "ERROR: $MANIFEST has no .toolchain block to preserve" >&2
   exit 1
 fi
-for key in node pnpm java clojure; do
+for key in node pnpm java clojure dune; do
   value="$(jq -r --arg k "$key" '.toolchain[$k] // ""' "$MANIFEST")"
   if [ -z "$value" ]; then
     echo "ERROR: $MANIFEST .toolchain.${key} is missing or empty" >&2
     exit 1
   fi
 done
+if ! jq -e '.dune | type == "string" and test("\\A[0-9]+[.][0-9]+[.][0-9]+\\z")' <<<"$TOOLCHAIN" >/dev/null; then
+  echo "ERROR: $MANIFEST .toolchain.dune must be a numeric X.Y.Z version" >&2
+  exit 1
+fi
 TOOLCHAIN="$(jq -c --arg ocaml "$OCAML_VERSION" '.ocaml = $ocaml' <<<"$TOOLCHAIN")"
 # Enumerate patches/logseq-*.patch by basename, merging the prior cli flag by
 # filename (default false for a newly added file). One jq pass slurps the

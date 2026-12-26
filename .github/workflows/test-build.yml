@@ -108,6 +108,8 @@ jobs:
 
   build:
     needs: test-build-approval
+    # Keep test builds from writing release caches when dispatched from the default branch.
+    cache-mode: read
     uses: ./.github/workflows/build-desktop.yml
     with:
       logseq_ref: ${{ github.event.inputs.logseq_branch || 'master' }}

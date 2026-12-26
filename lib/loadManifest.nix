@@ -94,8 +94,8 @@ let
         )
     );
 
-  # build-desktop.yml reads the CI tool versions. opam-deps.nix reads the
-  # compiler version recorded for the published revision.
+  # The desktop workflow and the Nix solve share the Dune pin. The Nix solve
+  # also reads the compiler version recorded for the published revision.
   toolchain = if hasAttr "toolchain" parsed then parsed.toolchain else { };
   toolchainKeys = [
     "node"
@@ -103,12 +103,17 @@ let
     "java"
     "clojure"
     "ocaml"
+    "dune"
   ];
   validateToolchain =
     acc: key:
-    throwIf (
-      !(hasAttr key toolchain && isString toolchain.${key} && toolchain.${key} != "")
-    ) "Manifest toolchain.${key} must be a non-empty string." acc;
+    throwIf (!(hasAttr key toolchain && isString toolchain.${key} && toolchain.${key} != ""))
+      "Manifest toolchain.${key} must be a non-empty string."
+      (
+        throwIf (
+          key == "dune" && match "[0-9]+[.][0-9]+[.][0-9]+" toolchain.dune == null
+        ) "Manifest toolchain.dune must be a numeric X.Y.Z version." acc
+      );
 
   # Both apply sites read this list: build-desktop.yml applies every file; the CLI
   # build (build.nix) applies only the cli:true subset. update-nightly.sh
