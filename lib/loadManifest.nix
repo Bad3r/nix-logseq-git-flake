@@ -94,10 +94,8 @@ let
         )
     );
 
-  # CI toolchain versions consumed by build-desktop.yml setup-* steps via
-  # resolve-revision outputs. The Nix side pins nixpkgs attrs for the rest, but
-  # opam-deps.nix reads `ocaml` as the opam compiler version; validated here to
-  # keep the workflow producer/consumer schema honest.
+  # build-desktop.yml reads the CI tool versions. opam-deps.nix reads the
+  # compiler version recorded for the published revision.
   toolchain = if hasAttr "toolchain" parsed then parsed.toolchain else { };
   toolchainKeys = [
     "node"

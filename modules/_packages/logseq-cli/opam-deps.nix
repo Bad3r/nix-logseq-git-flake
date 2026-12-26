@@ -17,8 +17,7 @@
 # git pins (cli/logseq-cli.opam pin-depends: humanize, rrbvec, ...) are absent
 # from nixpkgs, so opam-nix builds each dependency from the pinned
 # opam-repository (flake input) as its own derivation. The manifest's
-# toolchain.ocaml pins OCaml to upstream's OCAML_VERSION
-# (.github/workflows/deps-cli.yml / build-desktop-release.yml).
+# toolchain.ocaml records the compiler declared by the pinned cli/logseq-cli.opam.
 #
 # The solve is materialized: resolving through buildOpamProject is
 # import-from-derivation, so every evaluation of logseq-cli (including a
@@ -96,6 +95,8 @@ let
           "${cliProject}"
           {
             ocaml-base-compiler = ocamlVersion;
+            # Match the native upstream builds (logseq/logseq 0f29469803).
+            dune = "3.24.2";
           };
     }) opamDefsSystems
   );
