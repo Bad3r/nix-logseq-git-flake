@@ -1,0 +1,43 @@
+name: Install flake-eval
+description: >-
+  Install restricted flake-eval and review-git commands for a pull request.
+inputs:
+  flake:
+    description: Directory of the pull request checkout.
+    required: true
+outputs:
+  instructions:
+    description: Prompt rule that tells the agent how to call flake-eval.
+    # yamllint disable rule:line-length
+    value: >-
+      When a finding depends on what the flake evaluates to, confirm it with `flake-eval [--json | --raw] <attribute> [<apply-expression>]`. It evaluates the committed pull request head without updating its lock file or building derivations. List packages with `flake-eval --json packages.x86_64-linux builtins.attrNames` or read a version with `flake-eval --raw packages.x86_64-linux.logseq-cli.version`. Give the tool up to 125000 ms. Report a pull request evaluation regression as a finding. Treat a download failure, timeout, or requirement to build a derivation as a limit of the check.
+    # yamllint enable rule:line-length
+runs:
+  using: composite
+  steps:
+    - name: Drop the Nix token
+      shell: bash
+      run: |-
+        sudo "$GITHUB_ACTION_PATH/drop-nix-token.sh" \
+          /etc/nix/nix.conf "${XDG_CONFIG_HOME:-$HOME/.config}/nix/nix.conf"
+    - name: Install flake-eval and review-git
+      shell: bash
+      env:
+        FLAKE_DIR: ${{ inputs.flake }}
+      # The launchers fix the checkout and evaluation revision before the session.
+      run: |-
+        flake=$(realpath -e "$FLAKE_DIR")
+        rev=$(git -C "$flake" rev-parse --verify HEAD)
+        flake_url="git+file://$flake?rev=$rev"
+        sudo install -D -m 0755 "$GITHUB_ACTION_PATH/flake-eval.sh" \
+          /usr/local/libexec/flake-eval
+        printf '#!/bin/bash\nexec /usr/local/libexec/flake-eval %q "$@"\n' \
+          "$flake_url" | sudo tee /usr/local/bin/flake-eval >/dev/null
+        sudo chmod 0755 /usr/local/bin/flake-eval
+        "$GITHUB_ACTION_PATH/install.sh" "$flake"
+    - name: Warm up flake evaluation
+      shell: bash
+      run: |-
+        if ! flake-eval --json packages.x86_64-linux builtins.attrNames; then
+          echo "::warning::flake-eval failed on the pull request's flake"
+        fi
