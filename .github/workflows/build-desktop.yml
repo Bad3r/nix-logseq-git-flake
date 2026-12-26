@@ -58,25 +58,28 @@ jobs:
       pnpm_version: ${{ steps.toolchain.outputs.pnpm_version }}
       java_version: ${{ steps.toolchain.outputs.java_version }}
       clojure_version: ${{ steps.toolchain.outputs.clojure_version }}
-      ocaml_version: ${{ steps.toolchain.outputs.ocaml_version }}
+      dune_version: ${{ steps.toolchain.outputs.dune_version }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      # CI toolchain versions are owned by the manifest (data/logseq-nightly.json),
-      # not the workflow; opam-deps.nix reads the same ocaml value, and the Nix
-      # side pins nixpkgs attrs for the rest. build and metadata consume the
-      # outputs below via needs.resolve-revision.
+      # These CI toolchain versions come from the manifest. The OCaml compiler
+      # comes from the selected source revision because the manifest still
+      # describes the last published revision.
       - name: Resolve CI toolchain versions
         id: toolchain
         run: |
           set -euo pipefail
           manifest=data/logseq-nightly.json
-          for key in node pnpm java clojure ocaml; do
+          for key in node pnpm java clojure dune; do
             value="$(jq -r --arg k "$key" '.toolchain[$k] // ""' "$manifest")"
             if [ -z "$value" ]; then
               echo "manifest .toolchain.${key} is missing or empty" >&2
+              exit 1
+            fi
+            if [ "$key" = dune ] && ! jq -e '.toolchain.dune | type == "string" and test("\\A[0-9]+[.][0-9]+[.][0-9]+\\z")' "$manifest" >/dev/null; then
+              echo "manifest .toolchain.dune must be a numeric X.Y.Z version" >&2
               exit 1
             fi
             echo "${key}_version=${value}" >>"$GITHUB_OUTPUT"
@@ -177,6 +180,13 @@ jobs:
           git fetch -q --depth 1 origin "${LOGSEQ_REV}"
           git checkout -q FETCH_HEAD
 
+      - name: Resolve OCaml compiler from source
+        id: ocaml
+        run: |
+          set -euo pipefail
+          version="$(git -C logseq-src show HEAD:cli/logseq-cli.opam | bash scripts/resolve-ocaml-version.sh --git logseq-src)"
+          echo "version=${version}" >>"$GITHUB_OUTPUT"
+
       # Temporary upstream fixes tracked under patches/; each patch header
       # documents the bug and its removal condition. Apply the patches/ glob
       # directly rather than the manifest patches[] list: the directory is the
@@ -220,9 +230,9 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ${{ steps.pnpm-store-dir-path.outputs.dir }}
-          key: ${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('**/pnpm-lock.yaml') }}
+          key: desktop-v2-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('**/pnpm-lock.yaml') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-pnpm-
+            desktop-v2-${{ runner.os }}-${{ runner.arch }}-pnpm-
 
       - name: Cache Electron downloads
         uses: actions/cache@v5
@@ -232,9 +242,9 @@ jobs:
             ~/.cache/electron-builder
             ~/Library/Caches/electron
             ~/Library/Caches/electron-builder
-          key: ${{ runner.os }}-${{ runner.arch }}-electron-${{ hashFiles('logseq-src/resources/package.json', 'logseq-src/resources/pnpm-lock.yaml') }}
+          key: desktop-v2-${{ runner.os }}-${{ runner.arch }}-electron-${{ hashFiles('logseq-src/resources/package.json', 'logseq-src/resources/pnpm-lock.yaml') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-electron-
+            desktop-v2-${{ runner.os }}-${{ runner.arch }}-electron-
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -248,7 +258,7 @@ jobs:
           path: |
             ~/.m2/repository
             ~/.gitlibs
-          key: ${{ runner.os }}-${{ runner.arch }}-clojure-${{ hashFiles('logseq-src/**/deps.edn') }}
+          key: desktop-v2-${{ runner.os }}-${{ runner.arch }}-clojure-${{ hashFiles('logseq-src/**/deps.edn') }}
 
       - name: Setup Clojure CLI
         uses: DeLaGuardo/setup-clojure@13
@@ -262,17 +272,15 @@ jobs:
             accept-flake-config = true
             fallback = true
 
-      # ocaml/setup-ocaml cached ~/.opam keyed on the opam files; reproduce that so
-      # each leg does not recompile the melange*/dune/transit-js closure from
-      # scratch. flake.lock is in the key because it pins the Nix-provided opam,
-      # and the compiler version so a bump saves a fresh cache.
+      # Restored switches can retain deleted or repointed source pins. Match the
+      # opam files on restore while allowing lock-only changes to reuse a switch.
       - name: Cache opam state
         uses: actions/cache@v5
         with:
           path: ~/.opam
-          key: ${{ runner.os }}-${{ runner.arch }}-opam-${{ needs.resolve-revision.outputs.ocaml_version }}-${{ hashFiles('flake.lock', 'logseq-src/cli/*.opam') }}
+          key: desktop-v2-${{ runner.os }}-${{ runner.arch }}-opam-${{ steps.ocaml.outputs.version }}-dune-${{ needs.resolve-revision.outputs.dune_version }}-deps-${{ hashFiles('logseq-src/cli/*.opam') }}-${{ hashFiles('flake.lock') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-opam-
+            desktop-v2-${{ runner.os }}-${{ runner.arch }}-opam-${{ steps.ocaml.outputs.version }}-dune-${{ needs.resolve-revision.outputs.dune_version }}-deps-${{ hashFiles('logseq-src/cli/*.opam') }}-
 
       # The CLI front-end is OCaml compiled via Melange since logseq/logseq
       # dbd220c95d (https://github.com/logseq/logseq/commit/dbd220c95d);
@@ -282,22 +290,23 @@ jobs:
       # (https://github.com/logseq/logseq/commit/dcfdfbf78e).
       - name: Setup OCaml toolchain from Nix
         env:
-          OCAML_VERSION: ${{ needs.resolve-revision.outputs.ocaml_version }}
+          OCAML_VERSION: ${{ steps.ocaml.outputs.version }}
         run: |
           set -euo pipefail
           nix profile install --inputs-from "$GITHUB_WORKSPACE" nixpkgs#opam
           printf '%s\n' "$HOME/.nix-profile/bin" "$HOME/.opam/default/bin" >>"$GITHUB_PATH"
           export PATH="$HOME/.nix-profile/bin:$HOME/.opam/default/bin:$PATH"
-          # Reuse the cached opam root when its switch still resolves to the
-          # manifest compiler; rebuild the switch if a restored cache points at
-          # a moved store path or a different compiler, and bootstrap from scratch
-          # on a cold cache.
+          [ -d "$HOME/.opam/repo" ] || opam init --bare --disable-sandboxing --yes --no-setup
+          # Refresh the repository before creating the switch, including on a
+          # cold cache with no selected switch. Refresh source pins only after
+          # stripping the token below.
+          opam update --all --repositories --yes
+          # Rebuild a restored switch if it points at a moved store path or
+          # resolves to a different compiler.
           if [ "$(opam exec --switch default -- ocaml -vnum 2>/dev/null)" != "$OCAML_VERSION" ]; then
-            [ -d "$HOME/.opam/repo" ] || opam init --bare --disable-sandboxing --yes --no-setup
             opam switch remove default --yes 2>/dev/null || true
             opam switch create default "ocaml-base-compiler.${OCAML_VERSION}" --yes
           fi
-          opam update --yes
           opam --version
           ocaml -version
 
@@ -334,7 +343,18 @@ jobs:
 
       - name: Fetch OCaml deps
         working-directory: logseq-src/cli
-        run: opam install . --deps-only --with-test --yes
+        env:
+          DUNE_VERSION: ${{ needs.resolve-revision.outputs.dune_version }}
+        run: |
+          set -euo pipefail
+          opam update --development --yes
+          opam pin add --no-action --yes dune "$DUNE_VERSION"
+          opam install . --deps-only --with-test --yes
+          actual_dune="$(opam exec -- dune --version)"
+          if [ "$actual_dune" != "$DUNE_VERSION" ]; then
+            echo "Expected Dune $DUNE_VERSION, got $actual_dune" >&2
+            exit 1
+          fi
 
       - name: Setup Python
         if: matrix.os == 'darwin'

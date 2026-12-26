@@ -113,6 +113,8 @@ jobs:
 
   build:
     needs: resolve-target
+    # A dispatch from the default branch must not let PR code write release caches.
+    cache-mode: read
     uses: ./.github/workflows/build-desktop.yml
     with:
       logseq_repo: ${{ needs.resolve-target.outputs.repo }}

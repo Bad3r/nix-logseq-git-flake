@@ -15,6 +15,10 @@
           inherit lib pkgs;
         };
 
+        logseq-resolve-ocaml-version = import ./_checks/resolve-ocaml-version.nix {
+          inherit pkgs;
+        };
+
         logseq-runtime-assets = import ./_checks/runtime-assets.nix {
           inherit pkgs;
           inherit (logseqNightly) payload logseqSrc;

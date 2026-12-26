@@ -1,0 +1,9 @@
+# Remove these exceptions once actionlint supports cache-mode.
+# https://github.com/rhysd/actionlint/pull/745
+paths:
+  .github/workflows/pr-build.yml:
+    ignore:
+      - '^unexpected key "cache-mode" for "job" section\.'
+  .github/workflows/test-build.yml:
+    ignore:
+      - '^unexpected key "cache-mode" for "job" section\.'

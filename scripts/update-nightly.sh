@@ -105,11 +105,13 @@ resolve_ref_sha() {
         else if (bare != "")   print bare
       }'
 }
-echo "::group::Phase 3b: Resolve opam pin-depends branch refs"
+echo "::group::Phase 3b: Resolve OCaml compiler and opam pin-depends branch refs"
 OPAM_RAW_URL="https://raw.githubusercontent.com/logseq/logseq/${LOGSEQ_REV}/cli/logseq-cli.opam"
 OPAM_TMP="$(mktemp)"
 trap 'rm -f "$OPAM_TMP"' EXIT
 curl -fsSL "$OPAM_RAW_URL" -o "$OPAM_TMP"
+OCAML_VERSION="$(bash scripts/resolve-ocaml-version.sh --rev "$LOGSEQ_REV" <"$OPAM_TMP")"
+echo "  ocamlVersion=$OCAML_VERSION"
 CLI_OPAM_PIN_OVERRIDES="[]"
 # pin-depends URLs are the only git+<proto>://...#<frag> tokens; dev-repo carries no
 # fragment and is excluded. `|| true`: no git pins is a valid opam file, not an error.
@@ -133,25 +135,28 @@ done
 echo "  cliOpamPinOverrides=$CLI_OPAM_PIN_OVERRIDES"
 echo "::endgroup::"
 
-# ── Phase 3c: Preserve toolchain + regenerate patches[] ─────────────
-# The manifest owns the CI toolchain versions and the patch declaration list.
-# Preserve the committed toolchain block verbatim (a maintainer edits it on a
-# major bump, not this script) and regenerate patches[] from the patches/
-# directory so .file always matches what is on disk, carrying the hand-set cli
-# flag forward (default false for a newly added patch).
-echo "::group::Phase 3c: Preserve toolchain + regenerate patches[]"
-OLD_TOOLCHAIN="$(jq -c '.toolchain' "$MANIFEST")"
-if [ "$OLD_TOOLCHAIN" = "null" ] || [ -z "$OLD_TOOLCHAIN" ]; then
+# ── Phase 3c: Update toolchain + regenerate patches[] ────────────────
+# Carry forward the maintainer-pinned tools and record the new revision's
+# OCaml compiler for the materialized solve. Carry forward each patch's cli
+# flag (default false for a newly added patch).
+echo "::group::Phase 3c: Update toolchain + regenerate patches[]"
+TOOLCHAIN="$(jq -c '.toolchain' "$MANIFEST")"
+if [ "$TOOLCHAIN" = "null" ] || [ -z "$TOOLCHAIN" ]; then
   echo "ERROR: $MANIFEST has no .toolchain block to preserve" >&2
   exit 1
 fi
-for key in node pnpm java clojure ocaml; do
+for key in node pnpm java clojure dune; do
   value="$(jq -r --arg k "$key" '.toolchain[$k] // ""' "$MANIFEST")"
   if [ -z "$value" ]; then
     echo "ERROR: $MANIFEST .toolchain.${key} is missing or empty" >&2
     exit 1
   fi
 done
+if ! jq -e '.dune | type == "string" and test("\\A[0-9]+[.][0-9]+[.][0-9]+\\z")' <<<"$TOOLCHAIN" >/dev/null; then
+  echo "ERROR: $MANIFEST .toolchain.dune must be a numeric X.Y.Z version" >&2
+  exit 1
+fi
+TOOLCHAIN="$(jq -c --arg ocaml "$OCAML_VERSION" '.ocaml = $ocaml' <<<"$TOOLCHAIN")"
 # Enumerate patches/logseq-*.patch by basename, merging the prior cli flag by
 # filename (default false for a newly added file). One jq pass slurps the
 # basenames (-Rcs) and resolves each cli flag with `any` over OLD_PATCHES, so a
@@ -169,7 +174,7 @@ PATCHES_JSON="$(
     | map(. as $f | { file: $f, cli: (any($old[]; .file == $f and .cli)) })
   '
 )"
-echo "  toolchain=$OLD_TOOLCHAIN"
+echo "  toolchain=$TOOLCHAIN"
 echo "  patches=$PATCHES_JSON"
 echo "::endgroup::"
 
@@ -194,7 +199,7 @@ jq -n \
   --arg cliBundlePnpmDepsHash "$PLACEHOLDER" \
   --arg cliCljDepsHash "$PLACEHOLDER" \
   --arg cliVersion "$CLI_VERSION" \
-  --argjson toolchain "$OLD_TOOLCHAIN" \
+  --argjson toolchain "$TOOLCHAIN" \
   --argjson patches "$PATCHES_JSON" \
   '{
     tag: $tag,
@@ -326,5 +331,5 @@ echo "  cliBundlePnpmDepsHash:      $BUNDLE_PNPM_HASH"
 echo "  cliCljDepsHash:             $CLJ_DEPS_HASH"
 echo "  cliVersion:                 $CLI_VERSION"
 echo "  cliOpamDefsRev:             $LOGSEQ_REV"
-echo "  toolchain:                  $OLD_TOOLCHAIN"
+echo "  toolchain:                  $TOOLCHAIN"
 echo "  patches:                    $PATCHES_JSON"

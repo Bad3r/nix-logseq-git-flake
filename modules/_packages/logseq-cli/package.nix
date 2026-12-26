@@ -11,6 +11,7 @@
   cliSrcHash,
   cliVersion,
   clojure,
+  duneVersion,
   fetchFromGitHub,
   fetchPnpmDeps,
   git,
@@ -78,6 +79,7 @@ let
     inherit
       cliOpamDefsRev
       cliOpamPinOverrides
+      duneVersion
       lib
       logseqRev
       ocamlVersion

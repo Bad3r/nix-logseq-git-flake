@@ -1,6 +1,7 @@
 {
   cliOpamDefsRev,
   cliOpamPinOverrides,
+  duneVersion,
   lib,
   logseqRev,
   ocamlVersion,
@@ -17,8 +18,8 @@
 # git pins (cli/logseq-cli.opam pin-depends: humanize, rrbvec, ...) are absent
 # from nixpkgs, so opam-nix builds each dependency from the pinned
 # opam-repository (flake input) as its own derivation. The manifest's
-# toolchain.ocaml pins OCaml to upstream's OCAML_VERSION
-# (.github/workflows/deps-cli.yml / build-desktop-release.yml).
+# toolchain.ocaml records the compiler declared by the pinned cli/logseq-cli.opam.
+# toolchain.dune mirrors the upstream native build pin (logseq/logseq 0f29469803).
 #
 # The solve is materialized: resolving through buildOpamProject is
 # import-from-derivation, so every evaluation of logseq-cli (including a
@@ -96,30 +97,54 @@ let
           "${cliProject}"
           {
             ocaml-base-compiler = ocamlVersion;
+            dune = duneVersion;
           };
     }) opamDefsSystems
   );
   defs = lib.importJSON ./opam-defs.json;
-  # The committed solve, not ocamlVersion, picks the compiler that
-  # builds, so a bump without a re-solve would otherwise keep the old one.
+  # The committed solve determines the versions used at build time.
   solvedCompiler = defs.ocaml-base-compiler.version or null;
+  solvedDune = defs.dune.version or "missing";
   defsFile =
     lib.throwIf (solvedCompiler != ocamlVersion)
       "opam-defs.json was solved with ocaml-base-compiler ${toString solvedCompiler}, not manifest toolchain.ocaml ${ocamlVersion}; re-solve with scripts/update-nightly.sh Phase 4b, or copy the jq -S output of .#logseq-cli.opamDefs without __opam_nix_env into opam-defs.json."
       (
-        builtins.toFile "logseq-cli-opam-defs-${system}.json" (
-          builtins.toJSON (defs // { __opam_nix_env = platformEnv system; })
-        )
+        lib.throwIf (solvedDune != duneVersion)
+          "opam-defs.json Dune version is ${solvedDune}. Manifest toolchain.dune requires ${duneVersion}. Re-solve with scripts/update-nightly.sh Phase 4b or regenerate with .#logseq-cli.opamDefs."
+          (
+            builtins.toFile "logseq-cli-opam-defs-${system}.json" (
+              builtins.toJSON (defs // { __opam_nix_env = platformEnv system; })
+            )
+          )
       );
   baseScope = on.materializedDefsToScope {
     inherit pkgs;
     sourceMap.${projectName} = cliProject;
   } defsFile;
+  # Inria serves an HTML busy page for this archive. Remove this override once
+  # the original URL reliably returns the archive or the solve uses a new URL.
+  menhirArchive = "https://gitlab.inria.fr/fpottier/menhir/-/archive/20260209/archive.tar.gz";
+  menhirPackages = lib.filterAttrs (_: def: (def.url.section.src or null) == menhirArchive) defs;
+  menhirSource =
+    name: def:
+    let
+      invalid = throw "${name}: expected one SHA-512 checksum for ${menhirArchive}.";
+      checksum = lib.findSingle (
+        entry: builtins.isString entry && builtins.match "sha512=[0-9a-f]{128}" entry != null
+      ) invalid invalid (lib.toList (def.url.section.checksum or [ ]));
+      sha512 = lib.removePrefix "sha512=" checksum;
+    in
+    pkgs.fetchurl {
+      name = "menhir-20260209.tar.gz";
+      url = "https://opam.ocaml.org/cache/sha512/${builtins.substring 0 2 sha512}/${sha512}";
+      inherit sha512;
+    };
   # melc locates its own stdlib relative to its binary: `melc -where` yields
   # $out/lib/melange/{melange,js/melange}. opam-nix installs OCaml libraries
   # under OCAMLFIND_DESTDIR ($out/lib/ocaml/<ver>/site-lib) instead.
   scope = baseScope.overrideScope (
-    _final: prev: {
+    _final: prev:
+    {
       melange = prev.melange.overrideAttrs (old: {
         postInstall = (old.postInstall or "") + ''
           if [ ! -d "$OCAMLFIND_DESTDIR/melange" ]; then
@@ -130,6 +155,20 @@ let
         '';
       });
     }
+    # OCaml 5.5.2 ships gen_ocaml_config.ml itself. The opam-nix overlay
+    # (afacdaa2) still reads the share path from the separate ocaml-config
+    # package. Remove this override once opam-nix handles its absence.
+    // lib.optionalAttrs (!(defs ? ocaml-config)) {
+      ocaml = prev.ocaml.overrideAttrs (_: {
+        opam__ocaml_config__share = null;
+      });
+    }
+    // lib.mapAttrs (
+      name: def:
+      prev.${name}.overrideAttrs (_: {
+        src = menhirSource name def;
+      })
+    ) menhirPackages
   );
   # Take the closure from the resolved root package rather than naming each
   # library: buildInputs is opam-nix's own mapping of cli/logseq-cli.opam
