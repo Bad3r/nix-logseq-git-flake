@@ -59,9 +59,6 @@ on:
         description: "Test release tag for native validation of an unpatched canonical Mac build"
         type: string
         default: ""
-    secrets:
-      CACHIX_AUTH_TOKEN:
-        required: false
     outputs:
       darwin_validation:
         description: "Outcome of the native Mac checks for a Mac-only build"
@@ -766,27 +763,6 @@ jobs:
             --arg archiveSha256 "$ARCHIVE_DIGEST" --arg attempt "$GITHUB_RUN_ATTEMPT" \
             '{ $tree, $publishedAt, $archiveSha256, $attempt }' \
             >logseq-src/static/out/validated-candidate.json
-
-      - name: Setup Mac nightly Cachix
-        id: mac-cachix
-        if: ${{ steps.mac-validation.outcome == 'success' && inputs.darwin_nightly && inputs.apply_patches && needs.resolve-revision.outputs.repo == 'logseq/logseq' && github.workflow_ref == format('{0}/.github/workflows/nightly-macos.yml@refs/heads/main', github.repository) }}
-        uses: cachix/cachix-action@v17
-        with:
-          name: nix-logseq-git-flake
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          installCommand: bash "$GITHUB_WORKSPACE/scripts/install-cachix.sh"
-
-      - name: Push the Mac desktop and CLI and pin the opam closure
-        if: ${{ steps.mac-cachix.outcome == 'success' }}
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          nix build --no-link --no-update-lock-file --print-out-paths .#logseq .#logseq-cli \
-            | cachix push nix-logseq-git-flake
-          closure="$(nix build --no-link --no-update-lock-file --print-out-paths .#logseq-cli.opamClosure)"
-          cachix push nix-logseq-git-flake "$closure"
-          cachix pin nix-logseq-git-flake logseq-cli-opam-closure-aarch64-darwin \
-            "$closure" --keep-revisions 3
 
       - name: Upload build artifacts
         if: ${{ steps.mac-pr-upload.outcome == 'skipped' }}

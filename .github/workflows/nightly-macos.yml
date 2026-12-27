@@ -9,24 +9,23 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: nightly-macos
-  cancel-in-progress: false
-
 jobs:
   build:
     if: github.ref == 'refs/heads/main'
+    concurrency:
+      group: nightly-macos
+      cancel-in-progress: false
     uses: ./.github/workflows/build-desktop.yml
     with:
       darwin_nightly: true
       build_x86_64_linux: false
       build_aarch64_linux: false
       build_aarch64_darwin: true
-    secrets:
-      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   publish:
     needs: build
+    outputs:
+      revision: ${{ steps.push.outputs.revision }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -111,6 +110,55 @@ jobs:
           fi
 
       - name: Push Mac update
+        id: push
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash .github/scripts/push-nightly.sh darwin
+        run: |
+          set -euo pipefail
+          bash .github/scripts/push-nightly.sh darwin
+          revision="$(git rev-parse HEAD)"
+          echo "revision=$revision" >>"$GITHUB_OUTPUT"
+
+  # Upstream desktop scripts run directly on the build host. Keep the cache
+  # credential on a fresh runner and outside the release concurrency group.
+  cache-darwin:
+    needs: publish
+    if: needs.publish.outputs.revision != ''
+    runs-on: macos-26
+    timeout-minutes: 90
+    continue-on-error: true
+    concurrency:
+      group: nightly-macos-cache
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.publish.outputs.revision }}
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            accept-flake-config = true
+            fallback = true
+
+      - name: Resolve published Mac cache paths
+        run: |
+          set -euo pipefail
+          bash scripts/install-cachix.sh
+          echo "$HOME/.nix-profile/bin" >>"$GITHUB_PATH"
+          nix build --no-link --no-update-lock-file --print-out-paths .#logseq .#logseq-cli \
+            >"$RUNNER_TEMP/mac-packages"
+          nix build --no-link --no-update-lock-file --print-out-paths .#logseq-cli.opamClosure \
+            >"$RUNNER_TEMP/mac-closure"
+
+      - name: Push Mac packages and pin the opam closure
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          closure="$(cat "$RUNNER_TEMP/mac-closure")"
+          cachix push nix-logseq-git-flake <"$RUNNER_TEMP/mac-packages"
+          cachix push nix-logseq-git-flake "$closure"
+          cachix pin nix-logseq-git-flake logseq-cli-opam-closure-aarch64-darwin \
+            "$closure" --keep-revisions 3

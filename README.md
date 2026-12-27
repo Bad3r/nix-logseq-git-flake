@@ -174,6 +174,9 @@ CLI patches under `data/darwin/`. Update both producers and
 The workflows share portable pnpm downloads, Maven artifacts, Git sources
 and the source plus three fixed-output CLI dependency paths in Cachix.
 Native opam switches and Electron downloads use platform-specific caches.
+After Mac publication, a separate runner warms Cachix from the published
+commit. This keeps the cache write token away from upstream desktop scripts.
+If that runner is unavailable, users may have to build locally.
 
 Useful local checks:
 
