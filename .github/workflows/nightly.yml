@@ -2,8 +2,7 @@ name: Nightly Build
 
 on:
   schedule:
-    # Off the top of the hour: GitHub delays or drops schedules at :00, and
-    # the 00:00 slot was starting 13-14 h late into peak macOS arm64 demand.
+    # Avoid the top of the hour when schedules are often delayed.
     - cron: "23 3 * * *"
   workflow_dispatch:
     inputs:
@@ -26,6 +25,7 @@ jobs:
   build:
     uses: ./.github/workflows/build-desktop.yml
     with:
+      build_aarch64_darwin: false
       logseq_branch: ${{ github.event.inputs.logseq_branch || 'master' }}
 
   publish-release:
@@ -33,6 +33,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: build
     permissions:
+      actions: read # download the desktop artifacts
       contents: write # push the manifest bump and publish the release
       statuses: write # attach test-build-required to the bump commit
     concurrency:
@@ -42,6 +43,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Download packaged builds
         env:
@@ -49,45 +51,11 @@ jobs:
         run: gh run download "${{ github.run_id }}" --repo "${{ github.repository }}" --dir builds
 
       - name: Resolve build metadata
-        env:
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          meta="$(find builds -name meta.txt | head -1)"
-          x64_tar="$(find builds -name 'logseq-linux-x64-*.tar.gz' | head -1)"
-          arm64_tar="$(find builds -name 'logseq-linux-arm64-*.tar.gz' | head -1)"
-          darwin_arm64_tar="$(find builds -name 'logseq-darwin-arm64-*.tar.gz' | head -1)"
-          notes="$(find builds -name release-notes.md | head -1)"
-          x64_hash_file="$(find builds -name 'hash-x64.txt' | head -1)"
-          arm64_hash_file="$(find builds -name 'hash-arm64.txt' | head -1)"
-          darwin_arm64_hash_file="$(find builds -name 'hash-darwin-arm64.txt' | head -1)"
-          for f in "$meta" "$x64_tar" "$arm64_tar" "$darwin_arm64_tar" "$notes" "$x64_hash_file" "$arm64_hash_file" "$darwin_arm64_hash_file"; do
-            test -n "$f" || { echo "Required artifact file missing" >&2; exit 1; }
-          done
-          # meta.txt holds trusted build-step outputs (version/revision/datestring).
-          version="$(grep -E '^version=' "$meta" | cut -d= -f2-)"
-          revision="$(grep -E '^revision=' "$meta" | cut -d= -f2-)"
-          datestring="$(grep -E '^datestring=' "$meta" | cut -d= -f2-)"
-          tag="nightly-${datestring}"
-          darwin_arm64_asset_url="https://github.com/${REPO}/releases/download/${tag}/$(basename "$darwin_arm64_tar")"
-          darwin_arm64_asset_sha256="$(cat "$darwin_arm64_hash_file")"
-          {
-            echo "LOGSEQ_VERSION=${version}"
-            echo "LOGSEQ_REV=${revision}"
-            echo "NIGHTLY_TAG=${tag}"
-            echo "RELEASE_TAG=${tag}"
-            echo "BUILD_REVISION=${revision}"
-            echo "X64_TARBALL=${x64_tar}"
-            echo "ARM64_TARBALL=${arm64_tar}"
-            echo "DARWIN_ARM64_TARBALL=${darwin_arm64_tar}"
-            echo "RELEASE_NOTES=${notes}"
-            echo "ASSET_URL_X86_64=https://github.com/${REPO}/releases/download/${tag}/$(basename "$x64_tar")"
-            echo "ASSET_SHA256_X86_64=$(cat "$x64_hash_file")"
-            echo "ASSET_URL_AARCH64=https://github.com/${REPO}/releases/download/${tag}/$(basename "$arm64_tar")"
-            echo "ASSET_SHA256_AARCH64=$(cat "$arm64_hash_file")"
-            echo "ASSET_URL_AARCH64_DARWIN=${darwin_arm64_asset_url}"
-            echo "ASSET_SHA256_AARCH64_DARWIN=${darwin_arm64_asset_sha256}"
-          } >>"$GITHUB_ENV"
+        uses: ./.github/actions/resolve-build-metadata
+        with:
+          systems: x86_64-linux,aarch64-linux
+          tag-prefix: nightly-
+          tag-suffix: ""
 
       - name: Install Nix
         uses: cachix/install-nix-action@v31
@@ -109,43 +77,29 @@ jobs:
         run: |
           set -euo pipefail
           rev_short="${BUILD_REVISION:0:7}"
-          release_assets=("$X64_TARBALL" "$ARM64_TARBALL" "$DARWIN_ARM64_TARBALL")
+          release_assets=("$X64_TARBALL" "$ARM64_TARBALL")
           publish_release() {
-            gh release delete "$RELEASE_TAG" -y || true
             gh release create "$RELEASE_TAG" "${release_assets[@]}" \
               --title "logseq-nightly-${rev_short}" \
               --notes-file "$RELEASE_NOTES" \
               --target main
           }
-          refresh_release_tag() {
-            local tag="$1"
-            local x64_url arm64_url darwin_arm64_url
-            x64_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/$(basename "$X64_TARBALL")"
-            arm64_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/$(basename "$ARM64_TARBALL")"
-            darwin_arm64_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/$(basename "$DARWIN_ARM64_TARBALL")"
-            NIGHTLY_TAG="$tag"
-            RELEASE_TAG="$tag"
-            ASSET_URL_X86_64="$x64_url"
-            ASSET_URL_AARCH64="$arm64_url"
-            ASSET_URL_AARCH64_DARWIN="$darwin_arm64_url"
-            {
-              echo "NIGHTLY_TAG=${NIGHTLY_TAG}"
-              echo "RELEASE_TAG=${RELEASE_TAG}"
-              echo "ASSET_URL_X86_64=${ASSET_URL_X86_64}"
-              echo "ASSET_URL_AARCH64=${ASSET_URL_AARCH64}"
-              echo "ASSET_URL_AARCH64_DARWIN=${ASSET_URL_AARCH64_DARWIN}"
-            } >>"$GITHUB_ENV"
-          }
           if output="$(publish_release 2>&1)"; then
             printf '%s\n' "$output"
           else
             printf '%s\n' "$output" >&2
-            if ! grep -Fq "tag_name was used by an immutable release" <<<"$output"; then
+            if ! grep -Eq "tag_name was used by an immutable release|release with the same tag name already exists|already_exists" <<<"$output"; then
               exit 1
             fi
             fallback_tag="${RELEASE_TAG}-${GITHUB_RUN_ID}"
-            echo "Release tag ${RELEASE_TAG} is reserved by a deleted immutable release; retrying as ${fallback_tag}" >&2
-            refresh_release_tag "$fallback_tag"
+            echo "Release tag ${RELEASE_TAG} is already in use; retrying as ${fallback_tag}" >&2
+            {
+              echo "NIGHTLY_TAG=$fallback_tag"
+              echo "RELEASE_TAG=$fallback_tag"
+              echo "ASSET_URL_X86_64=${ASSET_URL_X86_64/$RELEASE_TAG/$fallback_tag}"
+              echo "ASSET_URL_AARCH64=${ASSET_URL_AARCH64/$RELEASE_TAG/$fallback_tag}"
+            } >>"$GITHUB_ENV"
+            RELEASE_TAG="$fallback_tag"
             publish_release
           fi
 
@@ -171,8 +125,10 @@ jobs:
           set -euo pipefail
           nix build --accept-flake-config --print-build-logs --no-link \
             --print-out-paths \
+            .#logseq-cli.src \
             .#logseq-cli.cliCljDeps \
             .#logseq-cli.cliPnpmDeps \
+            .#logseq-cli.cliBundlePnpmDeps \
             | cachix push nix-logseq-git-flake
 
       - name: Configure git
@@ -234,31 +190,7 @@ jobs:
             echo "Validation: nix flake check"
           } | git commit -F -
 
-          repo_url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git fetch "$repo_url" main
-          git rebase FETCH_HEAD
-
-          commit_sha="$(git rev-parse HEAD)"
-          staging_branch="automation/nightly-manifest-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          cleanup_staging_branch() {
-            # Best-effort: a leaked automation/nightly-manifest-* ref is
-            # harmless, but a failed delete should be visible in the log.
-            git push "$repo_url" ":refs/heads/${staging_branch}" \
-              || echo "WARNING: could not delete staging ref ${staging_branch}" >&2
-          }
-          trap cleanup_staging_branch EXIT
-
-          # Branch protection requires test-build-required before the commit
-          # reaches main. Publish the commit object on a short-lived ref, then
-          # attach the status after the real nightly validation has passed.
-          git push "$repo_url" "HEAD:refs/heads/${staging_branch}"
-          gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${commit_sha}" \
-            -f state=success \
-            -f context="test-build-required" \
-            -f description="Nightly publish-release validated this manifest bump." \
-            -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-
-          git push "$repo_url" HEAD:main
+          bash .github/scripts/push-nightly.sh
 
       # cachix push re-uploads any path of the closure that Cachix GC evicted
       # (it skips the rest), and the pin keeps the closure out of the next GC.
@@ -282,24 +214,11 @@ jobs:
             "$closure" --keep-revisions 3
 
   cache-cli-aarch64:
-    # publish-release caches the x86_64 logseq-cli via `nix flake check`, but
-    # the aarch64 finals are only ever built by validate.yml, which never runs
-    # on the bot's manifest commit (a GITHUB_TOKEN push triggers no workflows).
-    # Build them here on native runners so aarch64 consumers substitute the CLI
-    # instead of compiling the shadow-cljs release locally. The architecture-
-    # independent FODs are already in Cachix from publish-release, so each leg
-    # only compiles cljs:release plus the wrapper. Best-effort: a failure here
-    # does not undo the already-published release.
+    # A bot push does not trigger validate.yml. Warm the native ARM cache here.
     needs: publish-release
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - system: aarch64-linux
-            runner: ubuntu-24.04-arm
-          - system: aarch64-darwin
-            runner: macos-26
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-24.04-arm
+    env:
+      SYSTEM: aarch64-linux
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
@@ -324,8 +243,6 @@ jobs:
       # cachix-action's post-build-hook pushes these fresh native builds; the
       # help check doubles as an aarch64 smoke test (doctor + db-worker spawn).
       - name: Build and push logseq-cli
-        env:
-          SYSTEM: ${{ matrix.system }}
         run: |
           set -euo pipefail
           nix build --accept-flake-config --print-build-logs \
@@ -335,8 +252,6 @@ jobs:
       # Ungated by the build step, so a failed smoke test does not skip it.
       - name: Push and pin the logseq-cli opam closure
         if: ${{ !cancelled() }}
-        env:
-          SYSTEM: ${{ matrix.system }}
         run: |
           set -euo pipefail
           closure="$(nix build --accept-flake-config --no-link --print-out-paths \

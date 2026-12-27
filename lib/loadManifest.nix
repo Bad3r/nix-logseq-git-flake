@@ -1,19 +1,21 @@
-{ lib, manifestPath }:
+{
+  lib,
+  manifestPath ? null,
+  darwin ? false,
+  parsed ? builtins.fromJSON (builtins.readFile manifestPath),
+}:
 let
   inherit (builtins)
     attrNames
     foldl'
-    fromJSON
     hasAttr
     isAttrs
     isBool
     isList
     isString
     match
-    readFile
     ;
   inherit (lib) concatStringsSep hasPrefix throwIf;
-  parsed = fromJSON (readFile manifestPath);
   requiredKeys = [
     "tag"
     "publishedAt"
@@ -31,11 +33,14 @@ let
     "patches"
   ];
   missing = lib.filter (key: !hasAttr key parsed) requiredKeys;
-  requiredAssetSystems = [
-    "x86_64-linux"
-    "aarch64-linux"
-    "aarch64-darwin"
-  ];
+  requiredAssetSystems =
+    if darwin then
+      [ "aarch64-darwin" ]
+    else
+      [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
   assetsIsAttrs = hasAttr "assets" parsed && isAttrs parsed.assets;
   missingAssetSystems =
     if assetsIsAttrs then

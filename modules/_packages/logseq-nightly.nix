@@ -1,14 +1,17 @@
 {
   lib,
-  manifestPath,
   opamDefsSystems,
   opamNix,
   pkgs,
   system,
 }:
 let
+  darwin = pkgs.stdenv.hostPlatform.isDarwin;
+  patchDir = if darwin then ../../data/darwin/patches else ../../patches;
   manifest = import ../../lib/loadManifest.nix {
-    inherit lib manifestPath;
+    inherit lib darwin;
+    manifestPath =
+      if darwin then ../../data/darwin/logseq-nightly.json else ../../data/logseq-nightly.json;
   };
 
   runtimeLibs = import ../../lib/runtime-libs.nix;
@@ -21,9 +24,8 @@ let
       runtimeLibs
       ;
   };
-  # CLI-relevant patch basenames (manifest patches[] cli:true subset). build.nix
-  # resolves these against patches/; the desktop workflow globs patches/ directly.
-  cliPatches = map (p: p.file) (lib.filter (p: p.cli) manifest.patches);
+  # Linux can drop a patch before the next Darwin build succeeds.
+  cliPatches = map (p: patchDir + "/${p.file}") (lib.filter (p: p.cli) manifest.patches);
   cli = pkgs.callPackage ./logseq-cli/package.nix {
     inherit (manifest)
       cliBundlePnpmDepsHash
@@ -35,12 +37,12 @@ let
       cliVersion
       logseqRev
       ;
+    opamDefsSystems = if darwin then [ system ] else opamDefsSystems;
     duneVersion = manifest.toolchain.dune;
     ocamlVersion = manifest.toolchain.ocaml;
     inherit
       cliPatches
       logseqNodejs
-      opamDefsSystems
       opamNix
       pkgs
       system

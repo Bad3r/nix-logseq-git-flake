@@ -48,8 +48,10 @@ jobs:
       - name: Seed CLI fixed-output derivations for aarch64 substitution
         run: |
           nix build --accept-flake-config --print-build-logs \
+            .#logseq-cli.src \
             .#logseq-cli.cliCljDeps \
-            .#logseq-cli.cliPnpmDeps
+            .#logseq-cli.cliPnpmDeps \
+            .#logseq-cli.cliBundlePnpmDeps
 
   validate-x86_64-linux:
     runs-on: ubuntu-24.04
@@ -165,7 +167,7 @@ jobs:
         id: asset
         run: |
           set -euo pipefail
-          sha="$(jq -r '.assets["aarch64-darwin"].sha256' data/logseq-nightly.json)"
+          sha="$(jq -r '.assets["aarch64-darwin"].sha256' data/darwin/logseq-nightly.json)"
           placeholder="sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
           if [ "$sha" = "$placeholder" ]; then
             echo "ready=false" >>"$GITHUB_OUTPUT"

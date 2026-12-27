@@ -1,0 +1,166 @@
+Serve the CLI OAuth login callback reliably on loopback.
+
+logseq-cli's Node platform login_callback_server has two defects that keep the
+browser OAuth redirect from reaching the CLI
+(cli/lib/platform/node/cli_platform.ml). First, it binds with
+Http_server.listen server port "localhost". Node resolves the host with
+dns.lookup and binds only the first returned address, which is often ::1 on
+systems whose hosts file lists the IPv6 loopback first. Browsers resolve
+localhost independently, and browser IPv6 policy can make the callback connect
+to the other loopback family, so the callback never reaches the CLI and login
+waits until the login timeout. Second, on_request settles the login task with
+finish (Ok result) before it writes the HTTP response. cli_effect.ml runs effect
+continuations synchronously (wakeup invokes each bound callback inline), so a
+result that resolves without awaiting the network (state mismatch, missing code,
+oauth error) runs the whole login continuation on the same stack up to
+cli/bin/main.ml, whose completion handler calls exit on a nonzero code. The
+process terminates before write_head/end_ flush, so the browser receives an
+empty reply (curl reports "Empty reply from server"). The success path survives
+only because the authorization-code exchange is async and defers the exit.
+
+Fix: keep the "localhost" redirect URI registered with the Cognito app client
+(auth_state.ml callback_host), but make login_callback_server bind explicit
+127.0.0.1 and ::1 listeners that share one request handler and resolver. The
+listeners stay loopback-only (no wildcard :: or omitted host), the browser may
+resolve localhost to either family, and an EAFNOSUPPORT/EADDRNOTAVAIL on one
+family is tolerated as long as the other binds. Then write the callback response
+first and call finish from the end_ completion callback, so the login task
+settles (and the process may exit) only after the response has been handed to
+the socket.
+
+Removal condition: drop this patch when upstream binds explicit loopback
+literals for both families (or switches the Cognito app client to IP-literal
+redirect URIs) and writes the callback response before settling the login task,
+in cli/lib/platform/node/cli_platform.ml. A failed strict apply in the nightly
+build or the CLI build is the drift signal.
+
+diff --git a/cli/lib/platform/node/cli_platform.ml b/cli/lib/platform/node/cli_platform.ml
+index 89478a6..8292fbd 100644
+--- a/cli/lib/platform/node/cli_platform.ml
++++ b/cli/lib/platform/node/cli_platform.ml
+@@ -61,11 +61,26 @@ let js_error_message exn =
+   | Some message when String.trim message <> "" -> message
+   | _ -> "JavaScript error"
+ 
++external error_code : Js.Exn.t -> string option = "code"
++[@@mel.get] [@@mel.return { undefined_to_opt }]
++
++let loopback_bind_hosts host =
++  if String.equal host "localhost" then [ "127.0.0.1"; "::1" ] else [ host ]
++
++let bind_unavailable error =
++  match error_code error with
++  | Some "EAFNOSUPPORT" | Some "EADDRNOTAVAIL" -> true
++  | _ -> false
++
+ let login_callback_server ~host ~port ~timeout_span ~on_listen ~handle_request =
+   let task, resolver = Cli_effect.wait () in
+   let settled = ref false in
+-  let server_ref = ref None in
++  let servers = ref [] in
+   let timeout_ref = ref None in
++  let listened = ref false in
++  let hosts = loopback_bind_hosts host in
++  let pending = ref (List.length hosts) in
++  let bound = ref 0 in
+   let clear_timer () =
+     match !timeout_ref with
+     | None -> ()
+@@ -73,18 +88,16 @@ let login_callback_server ~host ~port ~timeout_span ~on_listen ~handle_request =
+         timeout_ref := None;
+         Timer.clear_timeout timeout_handle
+   in
+-  let close_server () =
+-    match !server_ref with
+-    | None -> ()
+-    | Some server ->
+-        server_ref := None;
+-        Http_server.close_ignore server
++  let close_servers () =
++    let current = !servers in
++    servers := [];
++    List.iter Http_server.close_ignore current
+   in
+   let finish result =
+     if not !settled then (
+       settled := true;
+       clear_timer ();
+-      close_server ();
++      close_servers ();
+       Cli_effect.wakeup resolver result)
+   in
+   let on_request request response =
+@@ -96,13 +109,10 @@ let login_callback_server ~host ~port ~timeout_span ~on_listen ~handle_request =
+       let response_body, result =
+         handle_request { target = Http_server.target request }
+       in
+-      finish (Ok result);
+       Http_server.write_head response response_body.status
+         (Http_server.text_headers ());
+       Http_server.end_ response response_body.body (fun[@u] () ->
+-          match !server_ref with
+-          | None -> ()
+-          | Some server -> Http_server.close_ignore server)
++          finish (Ok result))
+   in
+   let on_listening () =
+     let timeout = timeout_ms timeout_span in
+@@ -120,20 +130,45 @@ let login_callback_server ~host ~port ~timeout_span ~on_listen ~handle_request =
+       (fun exn ->
+         finish (Error (Login_callback_server_aborted (Printexc.to_string exn))))
+   in
+-  try
+-    let server =
+-      Http_server.create_server (fun[@u] request response ->
+-          on_request request response)
+-    in
+-    server_ref := Some server;
+-    Http_server.on_error server (fun[@u] error ->
++  let first_bind () =
++    if not !listened then (
++      listened := true;
++      on_listening ())
++  in
++  let note_attempt_settled () =
++    if !pending = 0 && !bound = 0 && not !settled then
++      finish
++        (Error
++           (Login_callback_server_start_failed
++              "no loopback address family available"))
++  in
++  let start_one host =
++    try
++      let server =
++        Http_server.create_server (fun[@u] request response ->
++            on_request request response)
++      in
++      servers := server :: !servers;
++      Http_server.on_error server (fun[@u] error ->
++          if bind_unavailable error then (
++            decr pending;
++            note_attempt_settled ())
++          else
++            finish
++              (Error
++                 (Login_callback_server_start_failed (js_error_message error))));
++      Http_server.listen server port host (fun[@u] () ->
++          incr bound;
++          decr pending;
++          first_bind ())
++    with exn ->
++      decr pending;
++      if !pending = 0 && !bound = 0 && not !settled then
+         finish
+-          (Error (Login_callback_server_start_failed (js_error_message error))));
+-    Http_server.listen server port host (fun[@u] () -> on_listening ());
+-    task
+-  with exn ->
+-    finish (Error (Login_callback_server_start_failed (Printexc.to_string exn)));
+-    task
++          (Error (Login_callback_server_start_failed (Printexc.to_string exn)))
++  in
++  List.iter start_one hosts;
++  task
+ 
+ module Symbols = struct
+   let ellipsis = Js.String.fromCodePoint 0x2026

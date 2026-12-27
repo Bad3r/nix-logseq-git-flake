@@ -1,0 +1,144 @@
+name: macOS Nightly
+
+on:
+  schedule:
+    # Randomly selected off-hour slot, outside the main US and European workday.
+    - cron: "35 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-macos
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/build-desktop.yml
+    with:
+      darwin_nightly: true
+      build_x86_64_linux: false
+      build_aarch64_linux: false
+      build_aarch64_darwin: true
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    outputs:
+      snapshot: ${{ steps.snapshot.outputs.inputs }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Download Mac archive and metadata
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir builds
+
+      - uses: ./.github/actions/resolve-build-metadata
+        with:
+          systems: aarch64-darwin
+          tag-prefix: nightly-macos-
+          tag-suffix: "-${{ github.run_id }}-${{ github.run_attempt }}"
+
+      - name: Pin the exact version from the Mac runner
+        id: snapshot
+        run: |
+          set -euo pipefail
+          # The Mac runner can start on a different UTC day than the metadata job.
+          LOGSEQ_VERSION="$(cat builds/darwin-build-arm64/VERSION)"
+          [[ "$LOGSEQ_VERSION" =~ ^[A-Za-z0-9._+-]+$ ]]
+          test "${DARWIN_ARM64_TARBALL##*/}" = "logseq-darwin-arm64-${LOGSEQ_VERSION}.tar.gz"
+          PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          export LOGSEQ_VERSION PUBLISHED_AT
+          bash scripts/update-darwin.sh
+          inputs="$(jq -cn 'env | {LOGSEQ_REV, LOGSEQ_VERSION, NIGHTLY_TAG, PUBLISHED_AT, ASSET_URL_AARCH64_DARWIN, ASSET_SHA256_AARCH64_DARWIN}')"
+          echo "inputs=$inputs" >>"$GITHUB_OUTPUT"
+
+      - name: Publish separate Mac release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$RELEASE_TAG" "$DARWIN_ARM64_TARBALL" \
+            --title "Logseq macOS nightly ${LOGSEQ_REV:0:7}" \
+            --notes-file "$RELEASE_NOTES" --target "$GITHUB_SHA" --latest=false
+
+  validate:
+    needs: publish
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Prepare Mac snapshot
+        env: ${{ fromJSON(needs.publish.outputs.snapshot) }}
+        run: |
+          bash scripts/update-darwin.sh
+          git add data/darwin
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            accept-flake-config = true
+            fallback = true
+
+      - uses: cachix/cachix-action@v17
+        with:
+          name: nix-logseq-git-flake
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          installCommand: bash "$GITHUB_WORKSPACE/scripts/install-cachix.sh"
+
+      - name: Validate Mac desktop and CLI together
+        run: |
+          nix build --no-link --print-build-logs \
+            .#checks.aarch64-darwin.logseq \
+            .#checks.aarch64-darwin.logseq-runtime-assets \
+            .#checks.aarch64-darwin.logseq-cli-help \
+            .#checks.aarch64-darwin.logseq-desktop-revision
+
+      - name: Push and pin the Mac CLI opam closure
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          closure="$(nix build --no-link --print-out-paths .#logseq-cli.opamClosure)"
+          cachix push nix-logseq-git-flake "$closure"
+          cachix pin nix-logseq-git-flake logseq-cli-opam-closure-aarch64-darwin \
+            "$closure" --keep-revisions 3
+
+  commit:
+    needs: [publish, validate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Commit the validated Mac snapshot
+        env: ${{ fromJSON(needs.publish.outputs.snapshot) }}
+        run: |
+          set -euo pipefail
+          bash scripts/update-darwin.sh
+          git add data/darwin
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: bump macOS nightly to ${NIGHTLY_TAG}" \
+            -m "Pin the desktop and CLI to ${LOGSEQ_REV}." \
+            -m "Validation: native macOS desktop, runtime assets, CLI help and revision checks."
+
+      - name: Push Mac update
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/push-nightly.sh

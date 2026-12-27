@@ -2,9 +2,10 @@
 
 Nix flake for Logseq nightly packages.
 
-It packages the Logseq Desktop nightly artifacts built by this repository's
-workflow and builds the Logseq CLI from upstream's OCaml/Melange source. The
-current manifest is [data/logseq-nightly.json](data/logseq-nightly.json).
+The flake packages Logseq Desktop and builds the CLI from upstream OCaml/Melange
+source. Linux and macOS publish independently. The flake selects a matching
+desktop and CLI for each system. Existing flake inputs, package names and
+overlay settings stay the same.
 
 Supported systems:
 
@@ -133,15 +134,34 @@ Global options include `-g/--graph`, `-o/--output`, `--root-dir`, `--config`,
 
 ## Maintenance
 
-`data/logseq-nightly.json` is generated data and is the source of truth for:
+[Nightly Build](.github/workflows/nightly.yml) runs daily at 03:23 UTC.
+Both Linux architectures must build before it publishes the default GitHub
+release and updates [the Linux manifest](data/logseq-nightly.json).
 
-- per-system desktop artifact URLs and SRI hashes
-- upstream Logseq revision and version
-- CLI source, root pnpm, `cli/` bundle pnpm, and Clojure dependency hashes
+[macOS Nightly](.github/workflows/nightly-macos.yml) runs separately at
+01:35 UTC. It builds the upstream revision in the Linux manifest at the
+start of the run. It publishes a separate `nightly-macos-*` release.
+Native macOS checks must pass before the flake moves to that release.
+A runner shortage leaves the Mac desktop and CLI on their previous revision.
+Update the flake input as usual to pick up either platform's latest validated pair.
 
-`scripts/update-nightly.sh` rewrites the manifest during the nightly release
-flow. Manifest schema changes must update both that producer and
-[lib/loadManifest.nix](lib/loadManifest.nix).
+For a direct Mac download, read the URL from
+[the Mac manifest](data/darwin/logseq-nightly.json). GitHub's latest release
+contains the Linux archives.
+
+```bash
+jq -r '.assets["aarch64-darwin"].url' data/darwin/logseq-nightly.json
+```
+
+Each manifest pins the desktop URLs and hashes, upstream revision and version,
+CLI source and dependency hashes. `scripts/update-nightly.sh` refreshes Linux.
+`scripts/update-darwin.sh` snapshots the matching CLI inputs, opam solve and
+CLI patches under `data/darwin/`. Update both producers and
+[lib/loadManifest.nix](lib/loadManifest.nix) together for schema changes.
+
+The workflows share portable pnpm downloads, Maven artifacts, Git sources
+and the source plus three fixed-output CLI dependency paths in Cachix.
+Native opam switches and Electron downloads use platform-specific caches.
 
 Useful local checks:
 
@@ -154,11 +174,12 @@ nix flake check --accept-flake-config --no-build --offline
 nix fmt
 ```
 
-Note: `logseq-cli` takes its OCaml/Melange closure from the materialized
-opam-nix solve in `modules/_packages/logseq-cli/opam-defs.json`, so
+On Linux, `logseq-cli` takes its OCaml/Melange closure from the materialized
+opam-nix solve in `modules/_packages/logseq-cli/opam-defs.json`. On macOS, it uses
+`data/darwin/opam-defs.json`. In both cases,
 evaluating it needs no import-from-derivation (IFD).
 `scripts/update-nightly.sh` regenerates it from
-`.#logseq-cli.opamDefs` and stamps `cliOpamDefsRev`; evaluation fails when the
+`.#logseq-cli.opamDefs` and stamps `cliOpamDefsRev`. Evaluation fails when the
 stamp differs from `logseqRev`. `opam-deps.nix` derives the closure from
 `cli/logseq-cli.opam` and checks that the `ocaml`, `dune`, and `melange`
 toolchain entries are present before the build proceeds.

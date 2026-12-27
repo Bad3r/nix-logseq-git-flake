@@ -8,8 +8,6 @@
 #   ASSET_SHA256_X86_64         - SRI hash of the x86_64 desktop tarball
 #   ASSET_URL_AARCH64           - aarch64 desktop tarball download URL
 #   ASSET_SHA256_AARCH64        - SRI hash of the aarch64 desktop tarball
-#   ASSET_URL_AARCH64_DARWIN    - aarch64-darwin desktop tarball download URL
-#   ASSET_SHA256_AARCH64_DARWIN - SRI hash of the aarch64-darwin desktop tarball
 #   NIGHTLY_TAG                 - release tag (e.g. nightly-20260127)
 
 set -euo pipefail
@@ -24,13 +22,11 @@ echo "::group::Phase 1: Validate inputs"
 : "${ASSET_SHA256_X86_64:?must be set}"
 : "${ASSET_URL_AARCH64:?must be set}"
 : "${ASSET_SHA256_AARCH64:?must be set}"
-: "${ASSET_URL_AARCH64_DARWIN:?must be set}"
-: "${ASSET_SHA256_AARCH64_DARWIN:?must be set}"
 : "${NIGHTLY_TAG:?must be set}"
 # Each ASSET_SHA256_* value lands in the manifest verbatim; a malformed one
 # would only surface at the first flake eval in Phase 5. Reject it before
 # anything is written, naming the variable and value.
-for var in ASSET_SHA256_X86_64 ASSET_SHA256_AARCH64 ASSET_SHA256_AARCH64_DARWIN; do
+for var in ASSET_SHA256_X86_64 ASSET_SHA256_AARCH64; do
   if [[ ${!var} != sha256-* ]]; then
     echo "ERROR: $var must be an SRI hash beginning with sha256- (got: '${!var}')" >&2
     exit 1
@@ -41,7 +37,6 @@ done
 # percent-encode here. The replacement is idempotent: an already-encoded %2B has no "+".
 ASSET_URL_X86_64="${ASSET_URL_X86_64//+/%2B}"
 ASSET_URL_AARCH64="${ASSET_URL_AARCH64//+/%2B}"
-ASSET_URL_AARCH64_DARWIN="${ASSET_URL_AARCH64_DARWIN//+/%2B}"
 PUBLISHED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 echo "All inputs validated"
 echo "  LOGSEQ_REV=$LOGSEQ_REV"
@@ -188,8 +183,6 @@ jq -n \
   --arg sha256X86_64 "$ASSET_SHA256_X86_64" \
   --arg urlAarch64 "$ASSET_URL_AARCH64" \
   --arg sha256Aarch64 "$ASSET_SHA256_AARCH64" \
-  --arg urlAarch64Darwin "$ASSET_URL_AARCH64_DARWIN" \
-  --arg sha256Aarch64Darwin "$ASSET_SHA256_AARCH64_DARWIN" \
   --arg logseqRev "$LOGSEQ_REV" \
   --arg logseqVersion "$LOGSEQ_VERSION" \
   --arg cliSrcHash "$CLI_SRC_HASH" \
@@ -206,8 +199,7 @@ jq -n \
     publishedAt: $publishedAt,
     assets: {
       "x86_64-linux": { url: $urlX86_64, sha256: $sha256X86_64 },
-      "aarch64-linux": { url: $urlAarch64, sha256: $sha256Aarch64 },
-      "aarch64-darwin": { url: $urlAarch64Darwin, sha256: $sha256Aarch64Darwin }
+      "aarch64-linux": { url: $urlAarch64, sha256: $sha256Aarch64 }
     },
     logseqRev: $logseqRev,
     logseqVersion: $logseqVersion,
@@ -228,7 +220,7 @@ echo "::endgroup::"
 # opam-deps.nix reads opam-defs.json instead of solving through
 # import-from-derivation. Re-solve against the new logseqRev, pin overrides,
 # and the opam-repository input from the refreshed flake.lock; the manifest
-# above already stamps cliOpamDefsRev with this logseqRev. Each system is
+# above already stamps cliOpamDefsRev with this logseqRev. Each Linux system is
 # solved with its own platform variables, and opam-deps.nix injects only the
 # build env per system, so the solves must agree once that env is dropped.
 # jq -S keeps the output sorted and in the formatter's layout.
@@ -324,7 +316,6 @@ echo "  logseqRev:                  $LOGSEQ_REV"
 echo "  logseqVersion:              $LOGSEQ_VERSION"
 echo "  assetSha256(x64):           $ASSET_SHA256_X86_64"
 echo "  assetSha256(arm):           $ASSET_SHA256_AARCH64"
-echo "  assetSha256(darwin-arm64):  $ASSET_SHA256_AARCH64_DARWIN"
 echo "  cliSrcHash:                 $CLI_SRC_HASH"
 echo "  cliPnpmDepsHash:            $PNPM_HASH"
 echo "  cliBundlePnpmDepsHash:      $BUNDLE_PNPM_HASH"

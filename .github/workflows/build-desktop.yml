@@ -1,6 +1,6 @@
 name: Build Desktop (reusable)
 
-# Reusable build pipeline shared by nightly.yml (real release) and
+# Reusable build pipeline shared by the Linux and Mac nightlies and
 # test-build.yml (isolated test release). Compiles upstream Logseq and packages
 # the per-system desktop tarballs + metadata as artifacts. Callers consume the
 # artifacts (meta.txt, hash-*.txt, tarballs, release-notes.md) via gh run download.
@@ -37,6 +37,11 @@ on:
         required: false
         type: boolean
         default: true
+      darwin_nightly:
+        description: "Build the pinned nightly and compare release notes with the previous Mac build"
+        required: false
+        type: boolean
+        default: false
       apply_patches:
         description: "Apply patches/logseq-*.patch to the cloned source (rev-pinned fixes for the nightly rev)"
         required: false
@@ -89,6 +94,7 @@ jobs:
         id: resolve
         env:
           LOGSEQ_REPO: ${{ inputs.logseq_repo }}
+          DARWIN_NIGHTLY: ${{ inputs.darwin_nightly }}
           LOGSEQ_REF: ${{ inputs.logseq_ref != '' && inputs.logseq_ref || inputs.logseq_branch }}
         run: |
           set -euo pipefail
@@ -97,7 +103,9 @@ jobs:
             echo "logseq_repo must be OWNER/REPO, got: $LOGSEQ_REPO" >&2
             exit 1
           fi
-          if [[ "$LOGSEQ_REF" =~ ^[0-9a-f]{40}$ ]]; then
+          if [ "$DARWIN_NIGHTLY" = true ]; then
+            rev="$(jq -er '.logseqRev' data/logseq-nightly.json)"
+          elif [[ "$LOGSEQ_REF" =~ ^[0-9a-f]{40}$ ]]; then
             rev="$LOGSEQ_REF"
           else
             remote="https://github.com/${LOGSEQ_REPO}.git"
@@ -221,18 +229,21 @@ jobs:
         with:
           version: ${{ needs.resolve-revision.outputs.pnpm_version }}
 
-      - name: Get pnpm store directory path
-        id: pnpm-store-dir-path
-        run: echo "dir=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      # A relative cache path restores on both hosts despite different home
+      # directories. Do not export native postinstall output to another OS.
+      - name: Configure portable pnpm store
+        run: |
+          pnpm config set store-dir "$GITHUB_WORKSPACE/.desktop-cache/pnpm"
+          pnpm config set side-effects-cache false
 
-      - name: Cache pnpm store directory
-        id: pnpm-cache
+      - name: Cache pnpm downloads
         uses: actions/cache@v5
         with:
-          path: ${{ steps.pnpm-store-dir-path.outputs.dir }}
-          key: desktop-v2-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('**/pnpm-lock.yaml') }}
+          path: .desktop-cache/pnpm
+          key: desktop-v3-pnpm-${{ needs.resolve-revision.outputs.pnpm_version }}-${{ hashFiles('logseq-src/**/pnpm-lock.yaml') }}-${{ runner.os }}-${{ runner.arch }}
           restore-keys: |
-            desktop-v2-${{ runner.os }}-${{ runner.arch }}-pnpm-
+            desktop-v3-pnpm-${{ needs.resolve-revision.outputs.pnpm_version }}-${{ hashFiles('logseq-src/**/pnpm-lock.yaml') }}-
+            desktop-v3-pnpm-${{ needs.resolve-revision.outputs.pnpm_version }}-
 
       - name: Cache Electron downloads
         uses: actions/cache@v5
@@ -252,13 +263,31 @@ jobs:
           distribution: "zulu"
           java-version: ${{ needs.resolve-revision.outputs.java_version }}
 
-      - name: Cache Clojure deps
+      # Git worktrees can refer to absolute paths. Share only the bare repos.
+      - name: Cache Maven downloads and Clojure Git sources
         uses: actions/cache@v5
         with:
           path: |
-            ~/.m2/repository
-            ~/.gitlibs
-          key: desktop-v2-${{ runner.os }}-${{ runner.arch }}-clojure-${{ hashFiles('logseq-src/**/deps.edn') }}
+            .desktop-cache/maven
+            .desktop-cache/gitlibs
+          key: desktop-v3-clojure-${{ hashFiles('logseq-src/**/deps.edn') }}
+          restore-keys: |
+            desktop-v3-clojure-
+
+      - name: Connect Clojure dependency caches
+        run: |
+          set -euo pipefail
+          connect_cache() {
+            local cache="$GITHUB_WORKSPACE/.desktop-cache/$1" target="$2"
+            mkdir -p "$cache" "$(dirname "$target")"
+            if [ -d "$target" ]; then
+              cp -Rn "$target/." "$cache/"
+              mv "$target" "$RUNNER_TEMP/preinstalled-$1"
+            fi
+            ln -s "$cache" "$target"
+          }
+          connect_cache maven "$HOME/.m2/repository"
+          connect_cache gitlibs "$HOME/.gitlibs/_repos"
 
       - name: Setup Clojure CLI
         uses: DeLaGuardo/setup-clojure@13
@@ -691,7 +720,7 @@ jobs:
         env:
           LOGSEQ_REV: ${{ needs.resolve-revision.outputs.rev }}
           UPSTREAM_REPO_URL: https://github.com/${{ needs.resolve-revision.outputs.repo }}
-          MANIFEST_PATH: ${{ github.workspace }}/data/logseq-nightly.json
+          MANIFEST_PATH: ${{ github.workspace }}/data/${{ inputs.darwin_nightly && 'darwin/' || '' }}logseq-nightly.json
           OUTPUT_PATH: ${{ github.workspace }}/out/release-notes.md
         run: bash "${GITHUB_WORKSPACE}/scripts/render-nightly-release-notes.sh"
 

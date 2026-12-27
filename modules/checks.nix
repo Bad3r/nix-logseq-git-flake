@@ -15,6 +15,10 @@
           inherit lib pkgs;
         };
 
+        logseq-nightly-snapshot = import ./_checks/nightly-snapshot.nix {
+          inherit pkgs;
+        };
+
         logseq-resolve-ocaml-version = import ./_checks/resolve-ocaml-version.nix {
           inherit pkgs;
         };

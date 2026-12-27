@@ -9,10 +9,6 @@
     "aarch64-linux": {
       "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261226/logseq-linux-arm64-2.0.4-alpha%2Bnightly.20261226.tar.gz",
       "sha256": "sha256-UKKYL/yhorpUDLHdTSMBW8nkvzyp80Le/RIfk8vhoXc="
-    },
-    "aarch64-darwin": {
-      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261226/logseq-darwin-arm64-2.0.4-alpha%2Bnightly.20261227.tar.gz",
-      "sha256": "sha256-WHMVdCQwKLEzoX/fdNEkdL7hj9T7DPt4CfmDo0tYZBM="
     }
   },
   "logseqRev": "637288608264a4dcbea33530b8094e57f721fcb7",
