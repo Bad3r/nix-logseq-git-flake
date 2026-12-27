@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# update-nightly.sh — Compute all hashes and write data/logseq-nightly.json
+# Compute manifest hashes and materialize the CLI solve for the selected platform.
+# The default updates the Linux nightly. --pr-linux and --pr-darwin omit patches.
 #
 # Required environment variables:
 #   LOGSEQ_REV                  - upstream commit SHA
@@ -9,34 +10,59 @@
 #   ASSET_URL_AARCH64           - aarch64 desktop tarball download URL
 #   ASSET_SHA256_AARCH64        - SRI hash of the aarch64 desktop tarball
 #   NIGHTLY_TAG                 - release tag (e.g. nightly-20260127)
+#
+# For --pr-darwin, substitute ASSET_URL_AARCH64_DARWIN and
+# ASSET_SHA256_AARCH64_DARWIN for the four Linux asset variables above.
 
 set -euo pipefail
 
 MANIFEST="data/logseq-nightly.json"
+TOOLCHAIN_MANIFEST="$MANIFEST"
+OPAM_SOLVE="modules/_packages/logseq-cli/opam-defs.json"
+OPAM_BASE_SYSTEM=x86_64-linux
+case "${1:-}" in
+"" | --pr-linux) ;;
+--pr-darwin)
+  MANIFEST="data/darwin/logseq-nightly.json"
+  OPAM_SOLVE="data/darwin/opam-defs.json"
+  OPAM_BASE_SYSTEM=aarch64-darwin
+  ;;
+*)
+  echo "Usage: update-nightly.sh [--pr-linux | --pr-darwin]" >&2
+  exit 2
+  ;;
+esac
 
 # ── Phase 1: Validate inputs ────────────────────────────────────────
 echo "::group::Phase 1: Validate inputs"
 : "${LOGSEQ_REV:?must be set}"
 : "${LOGSEQ_VERSION:?must be set}"
-: "${ASSET_URL_X86_64:?must be set}"
-: "${ASSET_SHA256_X86_64:?must be set}"
-: "${ASSET_URL_AARCH64:?must be set}"
-: "${ASSET_SHA256_AARCH64:?must be set}"
 : "${NIGHTLY_TAG:?must be set}"
-# Each ASSET_SHA256_* value lands in the manifest verbatim; a malformed one
-# would only surface at the first flake eval in Phase 5. Reject it before
-# anything is written, naming the variable and value.
-for var in ASSET_SHA256_X86_64 ASSET_SHA256_AARCH64; do
-  if [[ ${!var} != sha256-* ]]; then
-    echo "ERROR: $var must be an SRI hash beginning with sha256- (got: '${!var}')" >&2
-    exit 1
+
+# The manifest requires percent-encoding a literal "+" in an asset URL.
+asset_entry() {
+  local url_var="$1" hash_var="$2"
+  local url="${!url_var:?must be set}" hash="${!hash_var:?must be set}"
+  if [[ $hash != sha256-* ]]; then
+    echo "ERROR: $hash_var must be an SRI hash beginning with sha256- (got: '$hash')" >&2
+    return 1
   fi
-done
-# Tarball filenames embed the version build-metadata "+" (2.0.1-alpha+nightly.<date>).
-# lib/loadManifest.nix rejects a raw "+" in assets.<system>.url and requires %2B, so
-# percent-encode here. The replacement is idempotent: an already-encoded %2B has no "+".
-ASSET_URL_X86_64="${ASSET_URL_X86_64//+/%2B}"
-ASSET_URL_AARCH64="${ASSET_URL_AARCH64//+/%2B}"
+  jq -cn --arg url "${url//+/%2B}" --arg sha256 "$hash" '{$url, $sha256}'
+}
+if [ "$OPAM_BASE_SYSTEM" = aarch64-darwin ]; then
+  : "${ASSET_URL_AARCH64_DARWIN:?must be set}"
+  : "${ASSET_SHA256_AARCH64_DARWIN:?must be set}"
+  darwin_asset="$(asset_entry ASSET_URL_AARCH64_DARWIN ASSET_SHA256_AARCH64_DARWIN)"
+  ASSETS_JSON="$(jq -cn --argjson darwin "$darwin_asset" '{"aarch64-darwin": $darwin}')"
+else
+  : "${ASSET_URL_X86_64:?must be set}"
+  : "${ASSET_SHA256_X86_64:?must be set}"
+  : "${ASSET_URL_AARCH64:?must be set}"
+  : "${ASSET_SHA256_AARCH64:?must be set}"
+  x64_asset="$(asset_entry ASSET_URL_X86_64 ASSET_SHA256_X86_64)"
+  arm_asset="$(asset_entry ASSET_URL_AARCH64 ASSET_SHA256_AARCH64)"
+  ASSETS_JSON="$(jq -cn --argjson x64 "$x64_asset" --argjson arm "$arm_asset" '{"x86_64-linux": $x64, "aarch64-linux": $arm}')"
+fi
 PUBLISHED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 echo "All inputs validated"
 echo "  LOGSEQ_REV=$LOGSEQ_REV"
@@ -110,8 +136,7 @@ echo "  ocamlVersion=$OCAML_VERSION"
 CLI_OPAM_PIN_OVERRIDES="[]"
 # pin-depends URLs are the only git+<proto>://...#<frag> tokens; dev-repo carries no
 # fragment and is excluded. `|| true`: no git pins is a valid opam file, not an error.
-mapfile -t PIN_URLS < <(grep -oE 'git\+[a-z]+://[^"#]+#[^"]+' "$OPAM_TMP" | sort -u || true)
-for url in "${PIN_URLS[@]}"; do
+while IFS= read -r url; do
   frag="${url##*#}"
   if [[ $frag =~ ^[0-9a-f]{40}$ ]]; then
     continue
@@ -126,7 +151,7 @@ for url in "${PIN_URLS[@]}"; do
   CLI_OPAM_PIN_OVERRIDES="$(jq -c --arg from "$url" --arg to "${base}#${sha}" \
     '. + [{ from: $from, to: $to }]' <<<"$CLI_OPAM_PIN_OVERRIDES")"
   echo "  ${url} -> ${base}#${sha}"
-done
+done < <(grep -oE 'git\+[a-z]+://[^"#]+#[^"]+' "$OPAM_TMP" | sort -u || true)
 echo "  cliOpamPinOverrides=$CLI_OPAM_PIN_OVERRIDES"
 echo "::endgroup::"
 
@@ -135,20 +160,20 @@ echo "::endgroup::"
 # OCaml compiler for the materialized solve. Carry forward each patch's cli
 # flag (default false for a newly added patch).
 echo "::group::Phase 3c: Update toolchain + regenerate patches[]"
-TOOLCHAIN="$(jq -c '.toolchain' "$MANIFEST")"
+TOOLCHAIN="$(jq -c '.toolchain' "$TOOLCHAIN_MANIFEST")"
 if [ "$TOOLCHAIN" = "null" ] || [ -z "$TOOLCHAIN" ]; then
-  echo "ERROR: $MANIFEST has no .toolchain block to preserve" >&2
+  echo "ERROR: $TOOLCHAIN_MANIFEST has no .toolchain block to preserve" >&2
   exit 1
 fi
 for key in node pnpm java clojure dune; do
-  value="$(jq -r --arg k "$key" '.toolchain[$k] // ""' "$MANIFEST")"
+  value="$(jq -r --arg k "$key" '.toolchain[$k] // ""' "$TOOLCHAIN_MANIFEST")"
   if [ -z "$value" ]; then
-    echo "ERROR: $MANIFEST .toolchain.${key} is missing or empty" >&2
+    echo "ERROR: $TOOLCHAIN_MANIFEST .toolchain.${key} is missing or empty" >&2
     exit 1
   fi
 done
 if ! jq -e '.dune | type == "string" and test("\\A[0-9]+[.][0-9]+[.][0-9]+\\z")' <<<"$TOOLCHAIN" >/dev/null; then
-  echo "ERROR: $MANIFEST .toolchain.dune must be a numeric X.Y.Z version" >&2
+  echo "ERROR: $TOOLCHAIN_MANIFEST .toolchain.dune must be a numeric X.Y.Z version" >&2
   exit 1
 fi
 TOOLCHAIN="$(jq -c --arg ocaml "$OCAML_VERSION" '.ocaml = $ocaml' <<<"$TOOLCHAIN")"
@@ -158,17 +183,20 @@ TOOLCHAIN="$(jq -c --arg ocaml "$OCAML_VERSION" '.ocaml = $ocaml' <<<"$TOOLCHAIN
 # duplicate prior entry still collapses to a single boolean. `|| continue` (not
 # `&& basename`) keeps the loop status zero when patches/ is empty; otherwise
 # pipefail would propagate the failed `[ -e ]` test and abort the script.
-OLD_PATCHES="$(jq -c '.patches // []' "$MANIFEST")"
-PATCHES_JSON="$(
-  for patch in patches/logseq-*.patch; do
-    [ -e "$patch" ] || continue
-    basename "$patch"
-  done | jq -Rcs --argjson old "$OLD_PATCHES" '
+PATCHES_JSON="[]"
+if [ -z "${1:-}" ]; then
+  OLD_PATCHES="$(jq -c '.patches // []' "$MANIFEST")"
+  PATCHES_JSON="$(
+    for patch in patches/logseq-*.patch; do
+      [ -e "$patch" ] || continue
+      basename "$patch"
+    done | jq -Rcs --argjson old "$OLD_PATCHES" '
     split("\n")
     | map(select(length > 0))
     | map(. as $f | { file: $f, cli: (any($old[]; .file == $f and .cli)) })
   '
-)"
+  )"
+fi
 echo "  toolchain=$TOOLCHAIN"
 echo "  patches=$PATCHES_JSON"
 echo "::endgroup::"
@@ -179,10 +207,7 @@ PLACEHOLDER="sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 jq -n \
   --arg tag "$NIGHTLY_TAG" \
   --arg publishedAt "$PUBLISHED_AT" \
-  --arg urlX86_64 "$ASSET_URL_X86_64" \
-  --arg sha256X86_64 "$ASSET_SHA256_X86_64" \
-  --arg urlAarch64 "$ASSET_URL_AARCH64" \
-  --arg sha256Aarch64 "$ASSET_SHA256_AARCH64" \
+  --argjson assets "$ASSETS_JSON" \
   --arg logseqRev "$LOGSEQ_REV" \
   --arg logseqVersion "$LOGSEQ_VERSION" \
   --arg cliSrcHash "$CLI_SRC_HASH" \
@@ -197,10 +222,7 @@ jq -n \
   '{
     tag: $tag,
     publishedAt: $publishedAt,
-    assets: {
-      "x86_64-linux": { url: $urlX86_64, sha256: $sha256X86_64 },
-      "aarch64-linux": { url: $urlAarch64, sha256: $sha256Aarch64 }
-    },
+    assets: $assets,
     logseqRev: $logseqRev,
     logseqVersion: $logseqVersion,
     cliSrcHash: $cliSrcHash,
@@ -220,17 +242,16 @@ echo "::endgroup::"
 # opam-deps.nix reads opam-defs.json instead of solving through
 # import-from-derivation. Re-solve against the new logseqRev, pin overrides,
 # and the opam-repository input from the refreshed flake.lock; the manifest
-# above already stamps cliOpamDefsRev with this logseqRev. Each Linux system is
-# solved with its own platform variables, and opam-deps.nix injects only the
-# build env per system, so the solves must agree once that env is dropped.
+# above already stamps cliOpamDefsRev with this logseqRev. Verify that the Linux
+# solves agree after removing the build environment opam-deps.nix injects per system.
+# Darwin keeps its own solve.
 # jq -S keeps the output sorted and in the formatter's layout.
 echo "::group::Phase 4b: Materialize the logseq-cli opam solve"
-OPAM_SOLVE="modules/_packages/logseq-cli/opam-defs.json"
 OPAM_DEFS="$(nix build --no-link --print-out-paths ".#logseq-cli.opamDefs")"
-jq -S 'del(.__opam_nix_env)' "$OPAM_DEFS/x86_64-linux.json" >"${OPAM_SOLVE}.tmp"
+jq -S 'del(.__opam_nix_env)' "$OPAM_DEFS/$OPAM_BASE_SYSTEM.json" >"${OPAM_SOLVE}.tmp"
 for defs in "$OPAM_DEFS"/*.json; do
   if ! jq -S 'del(.__opam_nix_env)' "$defs" | cmp -s - "${OPAM_SOLVE}.tmp"; then
-    echo "ERROR: the opam solve for $(basename "$defs" .json) differs from x86_64-linux; commit per-system solves instead of $OPAM_SOLVE" >&2
+    echo "ERROR: the opam solve for $(basename "$defs" .json) differs from $OPAM_BASE_SYSTEM. Regenerate per-system solves to account for the difference" >&2
     rm -f "${OPAM_SOLVE}.tmp"
     exit 1
   fi
@@ -314,8 +335,7 @@ echo "=== Manifest updated ==="
 echo "  tag:                        $NIGHTLY_TAG"
 echo "  logseqRev:                  $LOGSEQ_REV"
 echo "  logseqVersion:              $LOGSEQ_VERSION"
-echo "  assetSha256(x64):           $ASSET_SHA256_X86_64"
-echo "  assetSha256(arm):           $ASSET_SHA256_AARCH64"
+echo "  assets:                     $ASSETS_JSON"
 echo "  cliSrcHash:                 $CLI_SRC_HASH"
 echo "  cliPnpmDepsHash:            $PNPM_HASH"
 echo "  cliBundlePnpmDepsHash:      $BUNDLE_PNPM_HASH"

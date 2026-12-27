@@ -140,10 +140,22 @@ release and updates [the Linux manifest](data/logseq-nightly.json).
 
 [macOS Nightly](.github/workflows/nightly-macos.yml) runs separately at
 01:35 UTC. It builds the upstream revision in the Linux manifest at the
-start of the run. It publishes a separate `nightly-macos-*` release.
-Native macOS checks must pass before the flake moves to that release.
+start of the run. One native runner builds and validates the candidate
+before a separate `nightly-macos-*` release becomes public.
 A runner shortage leaves the Mac desktop and CLI on their previous revision.
 Update the flake input as usual to pick up either platform's latest validated pair.
+
+Both nightly workflows publish only from `main`. Each publisher can push
+one generated commit limited to its own files. If `main` advances during
+validation, only changes to the other platform's generated data can be
+carried forward. A shared `flake.lock` change requires fresh validation
+for a pending Mac update. Linux can still refresh the lock after a Mac
+release, which can change the Mac derivations and require a rebuild even
+when the Mac desktop and CLI revision stays pinned.
+
+[PR Build](.github/workflows/pr-build.yml) validates the selected Linux pair
+and Darwin independently for builds from `logseq/logseq`. Its combined
+prerelease can wait for all selected builds.
 
 For a direct Mac download, read the URL from
 [the Mac manifest](data/darwin/logseq-nightly.json). GitHub's latest release
@@ -170,6 +182,7 @@ nix build .#logseq
 nix build .#logseq-cli
 nix build .#checks.x86_64-linux.logseq-runtime-assets
 nix build .#checks.x86_64-linux.logseq-cli-help
+bash .github/scripts/test-push-nightly.sh
 nix flake check --accept-flake-config --no-build --offline
 nix fmt
 ```

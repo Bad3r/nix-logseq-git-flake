@@ -22,6 +22,10 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 1
+          persist-credentials: false
+
+      - name: Test nightly publication guards
+        run: bash .github/scripts/test-push-nightly.sh
 
       - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@v22

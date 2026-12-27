@@ -47,6 +47,25 @@ on:
         required: false
         type: boolean
         default: true
+      emit_metadata:
+        description: "Upload the shared release metadata artifact"
+        type: boolean
+        default: true
+      build_date:
+        description: "Override the UTC build date (YYYYMMDD)"
+        type: string
+        default: ""
+      darwin_pr_tag:
+        description: "Test release tag for native validation of an unpatched canonical Mac build"
+        type: string
+        default: ""
+    secrets:
+      CACHIX_AUTH_TOKEN:
+        required: false
+    outputs:
+      darwin_validation:
+        description: "Outcome of the native Mac checks for a Mac-only build"
+        value: ${{ jobs.build.outputs.darwin_validation }}
 
 permissions:
   contents: read
@@ -58,6 +77,7 @@ jobs:
     outputs:
       rev: ${{ steps.resolve.outputs.rev }}
       repo: ${{ steps.resolve.outputs.repo }}
+      build_date: ${{ steps.resolve.outputs.build_date }}
       matrix: ${{ steps.matrix.outputs.matrix }}
       node_version: ${{ steps.toolchain.outputs.node_version }}
       pnpm_version: ${{ steps.toolchain.outputs.pnpm_version }}
@@ -96,6 +116,7 @@ jobs:
           LOGSEQ_REPO: ${{ inputs.logseq_repo }}
           DARWIN_NIGHTLY: ${{ inputs.darwin_nightly }}
           LOGSEQ_REF: ${{ inputs.logseq_ref != '' && inputs.logseq_ref || inputs.logseq_branch }}
+          BUILD_DATE: ${{ inputs.build_date }}
         run: |
           set -euo pipefail
           # Reject anything that could turn into an arbitrary clone URL.
@@ -105,19 +126,8 @@ jobs:
           fi
           if [ "$DARWIN_NIGHTLY" = true ]; then
             rev="$(jq -er '.logseqRev' data/logseq-nightly.json)"
-          elif [[ "$LOGSEQ_REF" =~ ^[0-9a-f]{40}$ ]]; then
-            rev="$LOGSEQ_REF"
           else
-            remote="https://github.com/${LOGSEQ_REPO}.git"
-            rev=""
-            # Order matters: branch wins over tag; X^{} peels annotated tags to
-            # the commit; the literal pattern covers refs/pull/N/head.
-            # A ref absent as a branch falls through to tags, then the literal
-            # (so a mistyped branch name that matches a tag resolves to the tag).
-            for pattern in "refs/heads/${LOGSEQ_REF}" "refs/tags/${LOGSEQ_REF}^{}" "refs/tags/${LOGSEQ_REF}" "$LOGSEQ_REF"; do
-              rev="$(git ls-remote "$remote" "$pattern" | head -1 | cut -f1)"
-              if [ -n "$rev" ]; then break; fi
-            done
+            rev="$(bash .github/scripts/resolve-logseq-ref.sh "$LOGSEQ_REPO" "$LOGSEQ_REF")"
           fi
           if [[ ! "$rev" =~ ^[0-9a-f]{40}$ ]]; then
             echo "Could not resolve '${LOGSEQ_REF}' on ${LOGSEQ_REPO}" >&2
@@ -125,6 +135,13 @@ jobs:
           fi
           echo "rev=${rev}" >>"$GITHUB_OUTPUT"
           echo "repo=${LOGSEQ_REPO}" >>"$GITHUB_OUTPUT"
+          build_date="${BUILD_DATE:-$(date -u +%Y%m%d)}"
+          if [[ ! "$build_date" =~ ^[0-9]{8}$ ]] ||
+             ! date -ud "${build_date:0:4}-${build_date:4:2}-${build_date:6:2}" >/dev/null 2>&1; then
+            echo "build_date must be a valid UTC date in YYYYMMDD form" >&2
+            exit 1
+          fi
+          echo "build_date=${build_date}" >>"$GITHUB_OUTPUT"
 
       - name: Select build matrix
         id: matrix
@@ -167,6 +184,8 @@ jobs:
 
   build:
     needs: resolve-revision
+    outputs:
+      darwin_validation: ${{ steps.mac-validation.outcome }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.resolve-revision.outputs.matrix) }}
@@ -663,19 +682,124 @@ jobs:
           hash=$(nix hash path --type sha256 --sri "$src_dir")
           printf '%s\n' "$hash" >"$hash_file"
 
+      - name: Upload Mac PR build artifacts
+        id: mac-pr-upload
+        if: ${{ matrix.os == 'darwin' && inputs.darwin_pr_tag != '' && needs.resolve-revision.outputs.repo == 'logseq/logseq' && !inputs.apply_patches && !inputs.darwin_nightly }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: darwin-build-arm64
+          path: logseq-src/static/out/*
+          if-no-files-found: error
+
+      - name: Prepare Mac candidate
+        id: mac-candidate
+        if: ${{ matrix.os == 'darwin' && (inputs.darwin_nightly || (inputs.darwin_pr_tag != '' && needs.resolve-revision.outputs.repo == 'logseq/logseq' && !inputs.apply_patches)) }}
+        env:
+          LOGSEQ_REV: ${{ needs.resolve-revision.outputs.rev }}
+          LOGSEQ_VERSION: ${{ steps.version.outputs.value }}
+          BUILD_DATE: ${{ needs.resolve-revision.outputs.build_date }}
+          DARWIN_NIGHTLY: ${{ inputs.darwin_nightly }}
+          DARWIN_PR_TAG: ${{ inputs.darwin_pr_tag }}
+        run: |
+          set -euo pipefail
+          out=logseq-src/static/out
+          archive="logseq-darwin-arm64-${LOGSEQ_VERSION}.tar.gz"
+          test -f "$out/$archive"
+          test "$(cat "$out/VERSION")" = "$LOGSEQ_VERSION"
+          if [ "$DARWIN_NIGHTLY" = true ]; then
+            NIGHTLY_TAG="nightly-macos-${BUILD_DATE}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          else
+            NIGHTLY_TAG="$DARWIN_PR_TAG"
+            [[ "$NIGHTLY_TAG" =~ ^[A-Za-z0-9._-]+$ ]]
+          fi
+          PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          ASSET_URL_AARCH64_DARWIN="https://github.com/${GITHUB_REPOSITORY}/releases/download/${NIGHTLY_TAG}/${archive//+/%2B}"
+          ASSET_SHA256_AARCH64_DARWIN="$(cat "$out/hash-darwin-arm64.txt")"
+          export NIGHTLY_TAG PUBLISHED_AT ASSET_URL_AARCH64_DARWIN ASSET_SHA256_AARCH64_DARWIN
+          if [ "$DARWIN_NIGHTLY" = true ]; then
+            bash scripts/update-darwin.sh
+            archive_digest="$(shasum -a 256 "$out/$archive" | cut -d ' ' -f 1)"
+            {
+              echo "published_at=$PUBLISHED_AT"
+              echo "archive_digest=$archive_digest"
+            } >>"$GITHUB_OUTPUT"
+          else
+            bash scripts/update-nightly.sh --pr-darwin
+          fi
+          git add data/darwin
+          git diff --exit-code
+          git diff --cached --exit-code -- . ':!data/darwin'
+          bash .github/scripts/seed-desktop.sh "$out/$archive" "$ASSET_SHA256_AARCH64_DARWIN"
+
+      - name: Upload Mac PR manifest and opam definitions
+        if: ${{ steps.mac-candidate.outcome == 'success' && !inputs.darwin_nightly }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: pr-build-manifest-darwin
+          path: |
+            data/darwin/logseq-nightly.json
+            data/darwin/opam-defs.json
+          if-no-files-found: error
+
+      - name: Validate Mac desktop and CLI together
+        id: mac-validation
+        if: ${{ steps.mac-candidate.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          nix build --no-link --no-update-lock-file --print-build-logs \
+            .#checks.aarch64-darwin.logseq \
+            .#checks.aarch64-darwin.logseq-runtime-assets \
+            .#checks.aarch64-darwin.logseq-cli-help \
+            .#checks.aarch64-darwin.logseq-desktop-revision
+          git diff --exit-code
+          git diff --cached --exit-code -- . ':!data/darwin'
+
+      - name: Record validated Mac candidate
+        if: ${{ steps.mac-validation.outcome == 'success' && inputs.darwin_nightly }}
+        env:
+          PUBLISHED_AT: ${{ steps.mac-candidate.outputs.published_at }}
+          ARCHIVE_DIGEST: ${{ steps.mac-candidate.outputs.archive_digest }}
+        run: |
+          set -euo pipefail
+          tree="$(git write-tree --prefix=data/darwin/)"
+          jq -cn --arg tree "$tree" --arg publishedAt "$PUBLISHED_AT" \
+            --arg archiveSha256 "$ARCHIVE_DIGEST" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            '{ $tree, $publishedAt, $archiveSha256, $attempt }' \
+            >logseq-src/static/out/validated-candidate.json
+
+      - name: Setup Mac nightly Cachix
+        id: mac-cachix
+        if: ${{ steps.mac-validation.outcome == 'success' && inputs.darwin_nightly && inputs.apply_patches && needs.resolve-revision.outputs.repo == 'logseq/logseq' && github.workflow_ref == format('{0}/.github/workflows/nightly-macos.yml@refs/heads/main', github.repository) }}
+        uses: cachix/cachix-action@v17
+        with:
+          name: nix-logseq-git-flake
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          installCommand: bash "$GITHUB_WORKSPACE/scripts/install-cachix.sh"
+
+      - name: Push the Mac desktop and CLI and pin the opam closure
+        if: ${{ steps.mac-cachix.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          nix build --no-link --no-update-lock-file --print-out-paths .#logseq .#logseq-cli \
+            | cachix push nix-logseq-git-flake
+          closure="$(nix build --no-link --no-update-lock-file --print-out-paths .#logseq-cli.opamClosure)"
+          cachix push nix-logseq-git-flake "$closure"
+          cachix pin nix-logseq-git-flake logseq-cli-opam-closure-aarch64-darwin \
+            "$closure" --keep-revisions 3
+
       - name: Upload build artifacts
+        if: ${{ steps.mac-pr-upload.outcome == 'skipped' }}
         uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.os }}-build-${{ matrix.arch }}
           path: logseq-src/static/out/*
           if-no-files-found: error
 
-  # metadata is a separate job so deselecting any arch leg (including x64)
-  # cannot drop meta.txt or release-notes.md. Version and datestring are
-  # recomputed here, so they can skew from per-leg tarball filenames across a
-  # UTC midnight boundary; accepted because release URLs derive from actual
-  # tarball basenames.
+  # Keep metadata independent of the selected build legs. Use the archive's
+  # VERSION for the packaged version because a build can cross UTC midnight.
   metadata:
+    if: ${{ inputs.emit_metadata }}
     needs: resolve-revision
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -704,6 +828,7 @@ jobs:
       - name: Write build metadata
         env:
           LOGSEQ_REV: ${{ needs.resolve-revision.outputs.rev }}
+          BUILD_DATE: ${{ needs.resolve-revision.outputs.build_date }}
         run: |
           set -euo pipefail
           mkdir -p out
@@ -712,7 +837,7 @@ jobs:
           {
             echo "version=${version}"
             echo "revision=${LOGSEQ_REV}"
-            echo "datestring=$(date -u +%Y%m%d)"
+            echo "datestring=${BUILD_DATE}"
           } >out/meta.txt
 
       - name: Render release notes

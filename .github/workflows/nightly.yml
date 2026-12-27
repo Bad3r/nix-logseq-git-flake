@@ -29,7 +29,7 @@ jobs:
       logseq_branch: ${{ github.event.inputs.logseq_branch || 'master' }}
 
   publish-release:
-    if: github.event_name == 'schedule' || inputs.publish_release == true
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish_release == true)
     runs-on: ubuntu-24.04
     needs: build
     permissions:
@@ -91,7 +91,7 @@ jobs:
             if ! grep -Eq "tag_name was used by an immutable release|release with the same tag name already exists|already_exists" <<<"$output"; then
               exit 1
             fi
-            fallback_tag="${RELEASE_TAG}-${GITHUB_RUN_ID}"
+            fallback_tag="${RELEASE_TAG}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
             echo "Release tag ${RELEASE_TAG} is already in use; retrying as ${fallback_tag}" >&2
             {
               echo "NIGHTLY_TAG=$fallback_tag"
@@ -136,8 +136,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Format repository
-        run: nix fmt
+      - name: Format generated data
+        run: nix fmt -- data/logseq-nightly.json modules/_packages/logseq-cli/opam-defs.json
 
       - name: Validate flake
         run: |
@@ -148,8 +148,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          if git diff --quiet -- data/logseq-nightly.json flake.lock; then
-            echo "Manifest and flake.lock unchanged"
+          nightly_paths=(data/logseq-nightly.json modules/_packages/logseq-cli/opam-defs.json flake.lock)
+          if git diff --quiet -- "${nightly_paths[@]}"; then
+            echo "Manifest, opam definitions, and flake.lock unchanged"
             exit 0
           fi
 
@@ -162,16 +163,13 @@ jobs:
             subject="chore: bump nightly manifest and flake inputs"
           elif [ "$lock_changed" = true ]; then
             subject="chore: update flake inputs"
-          else
+          elif [ "$manifest_changed" = true ]; then
             subject="chore: bump nightly manifest"
+          else
+            subject="chore: update nightly opam definitions"
           fi
 
-          # nix fmt above runs repo-wide, so a formatter input advanced by
-          # nix flake update can reformat tracked files beyond the manifest and
-          # lock. Stage every tracked modification: an unstaged file left here
-          # aborts the git rebase below on a dirty worktree, after the release
-          # is already published.
-          git add -u
+          git add -- "${nightly_paths[@]}"
           {
             echo "$subject"
             echo
@@ -186,11 +184,11 @@ jobs:
               echo "nix flake update refreshes flake.lock so pinned inputs advance in the same nightly commit."
             fi
             echo
-            echo "Validation: nix fmt"
+            echo "Validation: nix fmt on the generated manifest and opam definitions"
             echo "Validation: nix flake check"
           } | git commit -F -
 
-          bash .github/scripts/push-nightly.sh
+          bash .github/scripts/push-nightly.sh linux
 
       # cachix push re-uploads any path of the closure that Cachix GC evicted
       # (it skips the rest), and the pin keeps the closure out of the next GC.
