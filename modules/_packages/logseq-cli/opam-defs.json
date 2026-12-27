@@ -76,6 +76,45 @@
     "opam-version": "2.0",
     "version": "base"
   },
+  "base-effects": {
+    "depends": [
+      {
+        "lhs": {
+          "conditions": [
+            {
+              "lhs": {
+                "arg": "4.12.0+domains+effects",
+                "prefix_relop": "eq"
+              },
+              "logop": "or",
+              "rhs": {
+                "arg": "5.1.1+effect-syntax",
+                "prefix_relop": "eq"
+              }
+            }
+          ],
+          "val": "ocaml-variants"
+        },
+        "logop": "or",
+        "rhs": {
+          "conditions": [
+            {
+              "arg": "5.3.0",
+              "prefix_relop": "geq"
+            }
+          ],
+          "val": "ocaml"
+        }
+      }
+    ],
+    "description": "\nEffects-based variant distributed with the Multicore OCaml compiler\"\n",
+    "files-contents": {},
+    "isLocal": false,
+    "maintainer": "https://github.com/ocaml-multicore/multicore-opam/issues",
+    "name": "base-effects",
+    "opam-version": "2.0",
+    "version": "base"
+  },
   "base-nnp": {
     "depends": {
       "lhs": {
@@ -192,6 +231,20 @@
     "x-maintenance-intent": [
       "(latest)"
     ]
+  },
+  "compiler-cloning": {
+    "authors": "David Allsopp",
+    "bug-reports": "https://github.com/ocaml/opam-repository/issues",
+    "description": "\nThis virtual package controls whether Relocatable OCaml is used for supported\nOCaml compilers in opam switches.\n\nWhen the \"enabled\" version is installed, compatible OCaml compilers will clone\ntheir artefacts from existing switches when available, greatly increasing switch\ncreation speed.\n\nExplicitly installing the \"disabled\" version causes the compiler to be built\nfrom sources, even if the required compiler exists in another switch.\n\nThis virtual package is used to specify switch and package requirements for\nRelocatable packages. A package is Relocatable if its binaries may be copied to\nanother switch, rather than rebuilding the package for that different switch.\n\nA package which is not Relocatable should include \"relocatable\" in its conflicts\nfield.\n\nA switch which should consist only of relocatable packages should include the\n\"relocatable\" package in its switch invariant.",
+    "files-contents": {},
+    "homepage": "https://opam.ocaml.org",
+    "isLocal": false,
+    "license": "CC0-1.0+",
+    "maintainer": "David Allsopp <dra27@dra27.uk>",
+    "name": "compiler-cloning",
+    "opam-version": "2.0",
+    "synopsis": "Relocatable OCaml",
+    "version": "enabled"
   },
   "cppo": {
     "authors": [
@@ -1653,13 +1706,21 @@
       {
         "conditions": [
           {
-            "arg": "5.1.1",
-            "prefix_relop": "geq"
+            "arg": "5.5.2",
+            "prefix_relop": "eq"
           }
         ],
         "val": "ocaml"
       },
-      "melange",
+      {
+        "conditions": [
+          {
+            "arg": "7.0.1-55",
+            "prefix_relop": "eq"
+          }
+        ],
+        "val": "melange"
+      },
       "melange-fetch",
       "melange-transit-melange",
       "melange-edn-melange",
@@ -1691,19 +1752,19 @@
     "pin-depends": [
       [
         "melange-edn-core.0.5.0",
-        "git+https://github.com/logseq/melange-edn.git#3cb79f278e972388a0a2b2ea1caec7a008a0b956"
+        "git+https://github.com/logseq/melange-edn.git#8a0a320d7baa6564d1d9c717988e7eea799b766b"
       ],
       [
         "melange-edn-melange.0.5.0",
-        "git+https://github.com/logseq/melange-edn.git#3cb79f278e972388a0a2b2ea1caec7a008a0b956"
+        "git+https://github.com/logseq/melange-edn.git#8a0a320d7baa6564d1d9c717988e7eea799b766b"
       ],
       [
         "melange-transit-core.0.1.2",
-        "git+https://github.com/logseq/melange-transit.git#38ca92e299cf34c897d9a44091fe86e55b1315ee"
+        "git+https://github.com/logseq/melange-transit.git#40573ed93df3b2c854d0bd887c2f8a8e90225df2"
       ],
       [
         "melange-transit-melange.0.1.2",
-        "git+https://github.com/logseq/melange-transit.git#38ca92e299cf34c897d9a44091fe86e55b1315ee"
+        "git+https://github.com/logseq/melange-transit.git#40573ed93df3b2c854d0bd887c2f8a8e90225df2"
       ],
       [
         "stm_spec_melange.dev",
@@ -1715,7 +1776,7 @@
       ],
       [
         "rrbvec.dev",
-        "git+https://github.com/logseq/rrbvec.git#e1477948b50e6d8d44f9af4222e3cfa201fcd20b"
+        "git+https://github.com/logseq/rrbvec.git#273fca0fed9486e60143de87df98bb1a292d32bd"
       ]
     ],
     "synopsis": "A short synopsis",
@@ -1800,12 +1861,12 @@
         "conditions": [
           {
             "lhs": {
-              "arg": "5.1",
+              "arg": "5.5",
               "prefix_relop": "geq"
             },
             "logop": "and",
             "rhs": {
-              "arg": "5.2",
+              "arg": "5.6",
               "prefix_relop": "lt"
             }
           }
@@ -1909,14 +1970,14 @@
     "url": {
       "section": {
         "checksum": [
-          "sha256=8545aa623cd168307474f9940c955ce3ffff537dc2e8a52bdc22a80098ad83b2",
-          "sha512=c36c2aca4b91244de3ab08dbb8231e9a0fa0296528d5c6c7dddef99d408a64b7264b788999c09b4e0b065cf640138629bc38350f965a2b28d84c3a378869845e"
+          "sha256=8377c0860da82528ebde16a0133f270c1a03de35036bd44bbd8cfb87070a7afb",
+          "sha512=a33c1979f9928c9189d519cbc367b40cc9c0735f29735ef0f1ee5e66c204cf73b8a418ed85cb39442637a3369d3287a8c712a9e747c22bb7d0ac3daae59e6bd8"
         ],
-        "src": "https://github.com/melange-re/melange/releases/download/7.0.1-51/melange-7.0.1-51.tbz"
+        "src": "https://github.com/melange-re/melange/releases/download/7.0.1-55/melange-7.0.1-55.tbz"
       }
     },
-    "version": "7.0.1-51",
-    "x-commit-hash": "f46c480e81e6d59111b555d0e62291c893182572",
+    "version": "7.0.1-55",
+    "x-commit-hash": "08cd3ca8fcc9ec2a75ebacb5f86f336467cd2e6c",
     "x-maintenance-intent": [
       "(latest)"
     ]
@@ -1981,8 +2042,8 @@
       {
         "conditions": [
           {
-            "arg": "5.1.1",
-            "prefix_relop": "geq"
+            "arg": "5.5.2",
+            "prefix_relop": "eq"
           }
         ],
         "val": "ocaml"
@@ -2023,8 +2084,8 @@
     "name": "melange-edn-core",
     "opam-version": "2.0",
     "src": {
-      "hash": "sha256-mdkjo4csQrQw0uTYaQ2gjlGp2kHSjN3PL4ljFDDTwQ8=",
-      "rev": "3cb79f278e972388a0a2b2ea1caec7a008a0b956",
+      "hash": "sha256-aFYkmh8/2bvuxuYzATem2b3R+2Zsm0T8puHceO8Fwlw=",
+      "rev": "8a0a320d7baa6564d1d9c717988e7eea799b766b",
       "subdir": "/",
       "url": "https://github.com/logseq/melange-edn.git"
     },
@@ -2091,8 +2152,8 @@
       {
         "conditions": [
           {
-            "arg": "5.1.1",
-            "prefix_relop": "geq"
+            "arg": "5.5.2",
+            "prefix_relop": "eq"
           }
         ],
         "val": "ocaml"
@@ -2111,8 +2172,8 @@
       {
         "conditions": [
           {
-            "arg": "5.0.0-52",
-            "prefix_relop": "geq"
+            "arg": "7.0.1-55",
+            "prefix_relop": "eq"
           }
         ],
         "val": "melange"
@@ -2153,8 +2214,8 @@
     "name": "melange-edn-melange",
     "opam-version": "2.0",
     "src": {
-      "hash": "sha256-mdkjo4csQrQw0uTYaQ2gjlGp2kHSjN3PL4ljFDDTwQ8=",
-      "rev": "3cb79f278e972388a0a2b2ea1caec7a008a0b956",
+      "hash": "sha256-aFYkmh8/2bvuxuYzATem2b3R+2Zsm0T8puHceO8Fwlw=",
+      "rev": "8a0a320d7baa6564d1d9c717988e7eea799b766b",
       "subdir": "/",
       "url": "https://github.com/logseq/melange-edn.git"
     },
@@ -2509,8 +2570,8 @@
       {
         "conditions": [
           {
-            "arg": "5.1.1",
-            "prefix_relop": "geq"
+            "arg": "5.5.2",
+            "prefix_relop": "eq"
           }
         ],
         "val": "ocaml"
@@ -2536,8 +2597,8 @@
     "name": "melange-transit-core",
     "opam-version": "2.0",
     "src": {
-      "hash": "sha256-zF5cku6WcBA/tfh0oJ1469ekyI3ObrBsGY/4b0WLXNI=",
-      "rev": "38ca92e299cf34c897d9a44091fe86e55b1315ee",
+      "hash": "sha256-dPGgfTnlM90vnnv4Bk9xycEjd+so0r/FsWd80Rn6C+0=",
+      "rev": "40573ed93df3b2c854d0bd887c2f8a8e90225df2",
       "subdir": "/",
       "url": "https://github.com/logseq/melange-transit.git"
     },
@@ -2604,13 +2665,21 @@
       {
         "conditions": [
           {
-            "arg": "5.1.1",
-            "prefix_relop": "geq"
+            "arg": "5.5.2",
+            "prefix_relop": "eq"
           }
         ],
         "val": "ocaml"
       },
-      "melange",
+      {
+        "conditions": [
+          {
+            "arg": "7.0.1-55",
+            "prefix_relop": "eq"
+          }
+        ],
+        "val": "melange"
+      },
       {
         "conditions": [
           {
@@ -2660,8 +2729,8 @@
     "name": "melange-transit-melange",
     "opam-version": "2.0",
     "src": {
-      "hash": "sha256-zF5cku6WcBA/tfh0oJ1469ekyI3ObrBsGY/4b0WLXNI=",
-      "rev": "38ca92e299cf34c897d9a44091fe86e55b1315ee",
+      "hash": "sha256-dPGgfTnlM90vnnv4Bk9xycEjd+so0r/FsWd80Rn6C+0=",
+      "rev": "40573ed93df3b2c854d0bd887c2f8a8e90225df2",
       "subdir": "/",
       "url": "https://github.com/logseq/melange-transit.git"
     },
@@ -3089,14 +3158,28 @@
     ],
     "bug-reports": "https://github.com/ocaml/opam-repository/issues",
     "build": [
-      "ocaml",
-      "%{ocaml-config:share}%/gen_ocaml_config.ml",
-      {
-        "id": "_:version"
-      },
-      {
-        "id": "_:name"
-      }
+      [
+        "ocaml",
+        "gen_ocaml_config.ml",
+        {
+          "id": "version"
+        },
+        {
+          "id": "name"
+        },
+        "%{ocaml-system:installed?system:}%%{ocaml-base-compiler:version}%%{dkml-base-compiler:version}%%{ocaml-variants:version}%",
+        {
+          "id": "ocaml-system:installed"
+        },
+        "%{ocaml-option-32bit:installed?+32bit:}%",
+        "%{ocaml-option-afl:installed?+afl:}%",
+        "%{ocaml-option-bytecode-only:installed?+bytecode-only:}%",
+        "%{ocaml-option-fp:installed?+fp:}%",
+        "%{ocaml-option-flambda:installed?+flambda:}%",
+        "%{ocaml-option-musl:installed?+musl:}%",
+        "%{ocaml-option-no-flat-float-array:installed?+no-flat-float-array:}%",
+        "%{ocaml-option-static:installed?+static:}%"
+      ]
     ],
     "build-env": [
       [
@@ -3129,27 +3212,18 @@
     ],
     "depends": [
       {
-        "conditions": [
-          {
-            "arg": "3",
-            "prefix_relop": "geq"
-          }
-        ],
-        "val": "ocaml-config"
-      },
-      {
         "lhs": {
           "lhs": {
             "lhs": {
               "conditions": [
                 {
                   "lhs": {
-                    "arg": "5.1.1~",
+                    "arg": "5.5.2~",
                     "prefix_relop": "geq"
                   },
                   "logop": "and",
                   "rhs": {
-                    "arg": "5.1.2~",
+                    "arg": "5.5.3~",
                     "prefix_relop": "lt"
                   }
                 }
@@ -3161,12 +3235,12 @@
               "conditions": [
                 {
                   "lhs": {
-                    "arg": "5.1.1~",
+                    "arg": "5.5.2~",
                     "prefix_relop": "geq"
                   },
                   "logop": "and",
                   "rhs": {
-                    "arg": "5.1.2~",
+                    "arg": "5.5.3~",
                     "prefix_relop": "lt"
                   }
                 }
@@ -3179,12 +3253,12 @@
             "conditions": [
               {
                 "lhs": {
-                  "arg": "5.1.1~",
+                  "arg": "5.5.2~",
                   "prefix_relop": "geq"
                 },
                 "logop": "and",
                 "rhs": {
-                  "arg": "5.1.2~",
+                  "arg": "5.5.3~",
                   "prefix_relop": "lt"
                 }
               }
@@ -3197,12 +3271,12 @@
           "conditions": [
             {
               "lhs": {
-                "arg": "5.1.1~",
+                "arg": "5.5.2~",
                 "prefix_relop": "geq"
               },
               "logop": "and",
               "rhs": {
-                "arg": "5.1.2~",
+                "arg": "5.5.3~",
                 "prefix_relop": "lt"
               }
             }
@@ -3214,16 +3288,46 @@
         "group": [
           {
             "lhs": {
-              "conditions": [
-                {
-                  "lhs": {
-                    "id": "os"
-                  },
-                  "relop": "eq",
-                  "rhs": "win32"
+              "lhs": {
+                "lhs": {
+                  "conditions": [
+                    {
+                      "lhs": {
+                        "id": "os"
+                      },
+                      "relop": "eq",
+                      "rhs": "win32"
+                    }
+                  ],
+                  "val": "ocaml-env-mingw64"
+                },
+                "logop": "or",
+                "rhs": {
+                  "conditions": [
+                    {
+                      "lhs": {
+                        "id": "os"
+                      },
+                      "relop": "eq",
+                      "rhs": "win32"
+                    }
+                  ],
+                  "val": "ocaml-env-mingw32"
                 }
-              ],
-              "val": "ocaml-env-mingw64"
+              },
+              "logop": "or",
+              "rhs": {
+                "conditions": [
+                  {
+                    "lhs": {
+                      "id": "os"
+                    },
+                    "relop": "eq",
+                    "rhs": "win32"
+                  }
+                ],
+                "val": "ocaml-env-msvc64"
+              }
             },
             "logop": "or",
             "rhs": {
@@ -3236,17 +3340,25 @@
                   "rhs": "win32"
                 }
               ],
-              "val": "ocaml-env-mingw32"
+              "val": "ocaml-env-msvc32"
             }
           }
         ]
       }
     ],
     "description": "\nThis package requires a matching implementation of OCaml,\nand polls it to initialise specific variables like `ocaml:native-dynlink`",
-    "files-contents": {},
-    "flags": {
-      "id": "conf"
+    "extra-source": {
+      "section": {
+        "gen_ocaml_config.ml": {
+          "checksum": [
+            "sha512=e679b89e87cda2f012fd13685807b7f1e1037fc0fc8f525aebec5a299d5634960f532a3dbf2fe519d9a5e19759f8dd99170999c252c35dd5762d4d0509f4179a",
+            "sha256=664da1ec2b19a7cfb55338ee10d9c8634cdca255d6cc46df66cd4d3e7e759969"
+          ],
+          "src": "https://raw.githubusercontent.com/ocaml/ocaml/5799ec070df18cec96e5d828bc8e10b86cb0ed2c/tools/opam/gen_ocaml_config.ml"
+        }
+      }
     },
+    "files-contents": {},
     "homepage": "https://ocaml.org",
     "isLocal": false,
     "license": "LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception",
@@ -3266,24 +3378,6 @@
       [
         {
           "lhs": {
-            "id": "CAML_LD_LIBRARY_PATH"
-          },
-          "relop": "eq",
-          "rhs": "%{_:stubsdir}%"
-        }
-      ],
-      [
-        {
-          "env_update": "prepend",
-          "lhs": {
-            "id": "CAML_LD_LIBRARY_PATH"
-          },
-          "rhs": "%{lib}%/stublibs"
-        }
-      ],
-      [
-        {
-          "lhs": {
             "id": "OCAML_TOPLEVEL_PATH"
           },
           "relop": "eq",
@@ -3292,42 +3386,8 @@
       ]
     ],
     "synopsis": "The OCaml compiler (virtual package)",
-    "version": "5.1.1",
+    "version": "5.5.2",
     "x-env-path-rewrite": [
-      [
-        {
-          "id": "CAML_LD_LIBRARY_PATH"
-        },
-        {
-          "group": [
-            {
-              "conditions": [
-                {
-                  "lhs": {
-                    "id": "os"
-                  },
-                  "relop": "eq",
-                  "rhs": "win32"
-                }
-              ],
-              "val": ";"
-            },
-            {
-              "conditions": [
-                {
-                  "lhs": {
-                    "id": "os"
-                  },
-                  "relop": "neq",
-                  "rhs": "win32"
-                }
-              ],
-              "val": ":"
-            }
-          ]
-        },
-        "target"
-      ],
       [
         {
           "id": "OCAMLTOP_INCLUDE_PATH"
@@ -3363,14 +3423,90 @@
         "target"
       ]
     ],
-    "x-revision": "4"
+    "x-revision": "8"
   },
   "ocaml-base-compiler": {
     "authors": "Xavier Leroy and many contributors",
     "bug-reports": "https://github.com/ocaml/opam-repository/issues",
+    "conflict-class": "ocaml-core-compiler",
+    "depends": [
+      {
+        "conditions": [
+          {
+            "arg": "5.5.2",
+            "prefix_relop": "eq"
+          }
+        ],
+        "val": "ocaml-compiler"
+      },
+      {
+        "conditions": [
+          {
+            "id": "post"
+          }
+        ],
+        "val": "ocaml-options-vanilla"
+      }
+    ],
+    "dev-repo": "git+https://github.com/ocaml/ocaml#5.5",
+    "files-contents": {},
+    "flags": {
+      "id": "compiler"
+    },
+    "homepage": "https://ocaml.org",
+    "isLocal": false,
+    "license": "LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception",
+    "maintainer": [
+      "David Allsopp <david@tarides.com>",
+      "Florian Angeletti <florian.angeletti@inria.fr>"
+    ],
+    "name": "ocaml-base-compiler",
+    "opam-version": "2.0",
+    "synopsis": "Official release of OCaml 5.5.2",
+    "version": "5.5.2"
+  },
+  "ocaml-compiler": {
+    "authors": [
+      "Xavier Leroy",
+      "Damien Doligez",
+      "Alain Frisch",
+      "Jacques Garrigue",
+      "Didier Rémy",
+      "KC Sivaramakrishnan",
+      "Jérôme Vouillon"
+    ],
+    "bug-reports": "https://github.com/ocaml/opam-repository/issues",
     "build": [
       [
-        "./configure",
+        "sh",
+        "tools/opam/process.sh",
+        {
+          "id": "make"
+        },
+        "-j%{jobs}%",
+        {
+          "id": "_:build-id"
+        },
+        {
+          "id": "_:name"
+        },
+        {
+          "id": "compiler-cloning:version"
+        },
+        {
+          "conditions": [
+            {
+              "lhs": {
+                "id": "system-msvc:installed"
+              },
+              "logop": "and",
+              "rhs": {
+                "id": "arch-x86_64:installed"
+              }
+            }
+          ],
+          "val": "--host=x86_64-pc-windows"
+        },
         {
           "conditions": [
             {
@@ -3399,6 +3535,20 @@
           "conditions": [
             {
               "lhs": {
+                "id": "system-msvc:installed"
+              },
+              "logop": "and",
+              "rhs": {
+                "id": "arch-x86_32:installed"
+              }
+            }
+          ],
+          "val": "--host=i686-pc-windows"
+        },
+        {
+          "conditions": [
+            {
+              "lhs": {
                 "lhs": {
                   "lhs": {
                     "id": "os-distribution"
@@ -3421,6 +3571,10 @@
         },
         "--prefix=%{prefix}%",
         "--docdir=%{doc}%/ocaml",
+        "--with-additional-stublibsdir",
+        "--with-relative-libdir",
+        "--enable-runtime-search",
+        "--enable-runtime-search-target=fallback",
         {
           "conditions": [
             {
@@ -3439,24 +3593,101 @@
           ],
           "val": "--with-flexdll=%{flexdll:share}%"
         },
-        "-C",
+        {
+          "conditions": [
+            {
+              "id": "ocaml-option-afl:installed"
+            }
+          ],
+          "val": "--with-afl"
+        },
+        {
+          "conditions": [
+            {
+              "id": "ocaml-option-bytecode-only:installed"
+            }
+          ],
+          "val": "--disable-native-compiler"
+        },
+        {
+          "conditions": [
+            {
+              "id": "ocaml-option-no-flat-float-array:installed"
+            }
+          ],
+          "val": "--disable-flat-float-array"
+        },
+        {
+          "conditions": [
+            {
+              "id": "ocaml-option-flambda:installed"
+            }
+          ],
+          "val": "--enable-flambda"
+        },
+        {
+          "conditions": [
+            {
+              "id": "ocaml-option-fp:installed"
+            }
+          ],
+          "val": "--enable-frame-pointers"
+        },
+        {
+          "conditions": [
+            {
+              "id": "ocaml-option-no-compression:installed"
+            }
+          ],
+          "val": "--without-zstd"
+        },
+        {
+          "conditions": [
+            {
+              "id": "ocaml-option-tsan:installed"
+            }
+          ],
+          "val": "--enable-tsan"
+        },
         {
           "conditions": [
             {
               "lhs": {
                 "lhs": {
-                  "id": "os"
+                  "arg": {
+                    "id": "ocaml-option-32bit:installed"
+                  },
+                  "pfxop": "not"
                 },
-                "relop": "eq",
-                "rhs": "openbsd"
+                "logop": "and",
+                "rhs": {
+                  "arg": {
+                    "id": "ocaml-option-musl:installed"
+                  },
+                  "pfxop": "not"
+                }
               },
-              "logop": "or",
+              "logop": "and",
               "rhs": {
-                "lhs": {
-                  "id": "os"
-                },
-                "relop": "eq",
-                "rhs": "macos"
+                "group": [
+                  {
+                    "lhs": {
+                      "lhs": {
+                        "id": "os"
+                      },
+                      "relop": "eq",
+                      "rhs": "openbsd"
+                    },
+                    "logop": "or",
+                    "rhs": {
+                      "lhs": {
+                        "id": "os"
+                      },
+                      "relop": "eq",
+                      "rhs": "macos"
+                    }
+                  }
+                ]
               }
             }
           ],
@@ -3466,13 +3697,139 @@
           "conditions": [
             {
               "lhs": {
+                "id": "ocaml-option-tsan:installed"
+              },
+              "logop": "and",
+              "rhs": {
+                "group": [
+                  {
+                    "lhs": {
+                      "id": "os"
+                    },
+                    "relop": "eq",
+                    "rhs": "macos"
+                  }
+                ]
+              }
+            }
+          ],
+          "val": "CC=clang"
+        },
+        {
+          "conditions": [
+            {
+              "lhs": {
+                "id": "ocaml-option-musl:installed"
+              },
+              "logop": "and",
+              "rhs": {
+                "lhs": {
+                  "id": "os-distribution"
+                },
+                "relop": "neq",
+                "rhs": "alpine"
+              }
+            }
+          ],
+          "val": "CC=musl-gcc"
+        },
+        {
+          "conditions": [
+            {
+              "lhs": {
+                "id": "ocaml-option-musl:installed"
+              },
+              "logop": "and",
+              "rhs": {
+                "lhs": {
+                  "id": "arch"
+                },
+                "relop": "neq",
+                "rhs": "arm64"
+              }
+            }
+          ],
+          "val": "CFLAGS=-Os"
+        },
+        {
+          "conditions": [
+            {
+              "lhs": {
+                "id": "ocaml-option-musl:installed"
+              },
+              "logop": "and",
+              "rhs": {
+                "lhs": {
+                  "id": "arch"
+                },
+                "relop": "eq",
+                "rhs": "arm64"
+              }
+            }
+          ],
+          "val": "CFLAGS=-Os -mno-outline-atomics"
+        },
+        {
+          "conditions": [
+            {
+              "lhs": {
+                "id": "ocaml-option-leak-sanitizer:installed"
+              },
+              "logop": "or",
+              "rhs": {
+                "group": [
+                  {
+                    "lhs": {
+                      "id": "ocaml-option-address-sanitizer:installed"
+                    },
+                    "logop": "and",
+                    "rhs": {
+                      "lhs": {
+                        "id": "os"
+                      },
+                      "relop": "neq",
+                      "rhs": "macos"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "val": "LDFLAGS=-Wl,--no-as-needed,-ldl"
+        },
+        {
+          "conditions": [
+            {
+              "id": "ocaml-option-leak-sanitizer:installed"
+            }
+          ],
+          "val": "CC=gcc -ldl -fsanitize=leak -fno-omit-frame-pointer -O1 -g"
+        },
+        {
+          "conditions": [
+            {
+              "lhs": {
+                "id": "ocaml-option-address-sanitizer:installed"
+              },
+              "logop": "and",
+              "rhs": {
                 "lhs": {
                   "id": "os"
                 },
-                "relop": "eq",
-                "rhs": "openbsd"
+                "relop": "neq",
+                "rhs": "macos"
+              }
+            }
+          ],
+          "val": "CC=gcc -ldl -fsanitize=address -fno-omit-frame-pointer -O1 -g"
+        },
+        {
+          "conditions": [
+            {
+              "lhs": {
+                "id": "ocaml-option-address-sanitizer:installed"
               },
-              "logop": "or",
+              "logop": "and",
               "rhs": {
                 "lhs": {
                   "id": "os"
@@ -3482,27 +3839,144 @@
               }
             }
           ],
-          "val": "ASPP=cc -c"
+          "val": "CC=clang -fsanitize=address -fno-omit-frame-pointer -O1 -g"
+        },
+        {
+          "conditions": [
+            {
+              "lhs": {
+                "id": "ocaml-option-32bit:installed"
+              },
+              "logop": "and",
+              "rhs": {
+                "lhs": {
+                  "id": "os"
+                },
+                "relop": "eq",
+                "rhs": "linux"
+              }
+            }
+          ],
+          "val": "CC=gcc -m32"
+        },
+        {
+          "conditions": [
+            {
+              "lhs": {
+                "id": "ocaml-option-32bit:installed"
+              },
+              "logop": "and",
+              "rhs": {
+                "lhs": {
+                  "id": "os"
+                },
+                "relop": "eq",
+                "rhs": "macos"
+              }
+            }
+          ],
+          "val": "CC=gcc -Wl,-read_only_relocs,suppress -arch i386 -m32"
+        },
+        {
+          "conditions": [
+            {
+              "lhs": {
+                "id": "ocaml-option-musl:installed"
+              },
+              "logop": "and",
+              "rhs": {
+                "lhs": {
+                  "id": "os-distribution"
+                },
+                "relop": "neq",
+                "rhs": "alpine"
+              }
+            }
+          ],
+          "val": "ASPP=musl-gcc -c"
+        },
+        {
+          "conditions": [
+            {
+              "lhs": {
+                "id": "ocaml-option-32bit:installed"
+              },
+              "logop": "and",
+              "rhs": {
+                "lhs": {
+                  "id": "os"
+                },
+                "relop": "eq",
+                "rhs": "linux"
+              }
+            }
+          ],
+          "val": "--host=i386-linux"
+        },
+        {
+          "conditions": [
+            {
+              "lhs": {
+                "id": "ocaml-option-32bit:installed"
+              },
+              "logop": "and",
+              "rhs": {
+                "lhs": {
+                  "id": "os"
+                },
+                "relop": "eq",
+                "rhs": "macos"
+              }
+            }
+          ],
+          "val": "--host=i386-apple-darwin13.2.0"
+        },
+        {
+          "conditions": [
+            {
+              "id": "ocaml-option-static:installed"
+            }
+          ],
+          "val": "LIBS=-static"
+        },
+        "--disable-warn-error"
+      ]
+    ],
+    "build-env": [
+      [
+        {
+          "lhs": {
+            "id": "MSYS2_ARG_CONV_EXCL"
+          },
+          "relop": "eq",
+          "rhs": "*"
         }
       ],
       [
         {
-          "id": "make"
-        },
-        "-j%{jobs}%"
+          "lhs": {
+            "id": "LSAN_OPTIONS"
+          },
+          "relop": "eq",
+          "rhs": "detect_leaks=0,exitcode=0"
+        }
+      ],
+      [
+        {
+          "lhs": {
+            "id": "ASAN_OPTIONS"
+          },
+          "relop": "eq",
+          "rhs": "detect_leaks=0,exitcode=0"
+        }
       ]
-    ],
-    "conflict-class": "ocaml-core-compiler",
-    "conflicts": [
-      "relocatable",
-      "system-msvc"
     ],
     "depends": [
       {
         "conditions": [
           {
             "lhs": {
-              "arg": "5.1.1",
+              "arg": "5.5.2",
               "prefix_relop": "eq"
             },
             "logop": "and",
@@ -3512,6 +3986,14 @@
           }
         ],
         "val": "ocaml"
+      },
+      {
+        "conditions": [
+          {
+            "id": "build"
+          }
+        ],
+        "val": "compiler-cloning"
       },
       {
         "conditions": [
@@ -3554,6 +4036,14 @@
         "val": "base-nnp"
       },
       {
+        "conditions": [
+          {
+            "id": "post"
+          }
+        ],
+        "val": "base-effects"
+      },
+      {
         "group": [
           {
             "lhs": {
@@ -3583,7 +4073,34 @@
                       "val": "arch-x86_64"
                     },
                     "logop": "and",
-                    "rhs": "system-mingw"
+                    "rhs": {
+                      "group": [
+                        {
+                          "lhs": "system-mingw",
+                          "logop": "or",
+                          "rhs": {
+                            "group": [
+                              {
+                                "lhs": "system-msvc",
+                                "logop": "and",
+                                "rhs": {
+                                  "conditions": [
+                                    {
+                                      "lhs": {
+                                        "id": "os"
+                                      },
+                                      "relop": "eq",
+                                      "rhs": "win32"
+                                    }
+                                  ],
+                                  "val": "ocaml-option-no-compression"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
                   }
                 ]
               },
@@ -3605,10 +4122,48 @@
                         "val": "arch-x86_32"
                       },
                       "logop": "and",
-                      "rhs": "ocaml-option-bytecode-only"
+                      "rhs": {
+                        "conditions": [
+                          {
+                            "lhs": {
+                              "id": "os"
+                            },
+                            "relop": "eq",
+                            "rhs": "win32"
+                          }
+                        ],
+                        "val": "ocaml-option-bytecode-only"
+                      }
                     },
                     "logop": "and",
-                    "rhs": "system-mingw"
+                    "rhs": {
+                      "group": [
+                        {
+                          "lhs": "system-mingw",
+                          "logop": "or",
+                          "rhs": {
+                            "group": [
+                              {
+                                "lhs": "system-msvc",
+                                "logop": "and",
+                                "rhs": {
+                                  "conditions": [
+                                    {
+                                      "lhs": {
+                                        "id": "os"
+                                      },
+                                      "relop": "eq",
+                                      "rhs": "win32"
+                                    }
+                                  ],
+                                  "val": "ocaml-option-no-compression"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
                   }
                 ]
               }
@@ -3638,22 +4193,24 @@
       {
         "conditions": [
           {
-            "id": "post"
-          }
-        ],
-        "val": "ocaml-options-vanilla"
-      },
-      {
-        "conditions": [
-          {
             "lhs": {
               "lhs": {
                 "lhs": {
                   "lhs": {
-                    "id": "arch"
+                    "lhs": {
+                      "id": "arch"
+                    },
+                    "relop": "neq",
+                    "rhs": "arm64"
                   },
-                  "relop": "neq",
-                  "rhs": "arm64"
+                  "logop": "and",
+                  "rhs": {
+                    "lhs": {
+                      "id": "arch"
+                    },
+                    "relop": "neq",
+                    "rhs": "x86_64"
+                  }
                 },
                 "logop": "and",
                 "rhs": {
@@ -3661,7 +4218,7 @@
                     "id": "arch"
                   },
                   "relop": "neq",
-                  "rhs": "x86_64"
+                  "rhs": "s390x"
                 }
               },
               "logop": "and",
@@ -3670,7 +4227,7 @@
                   "id": "arch"
                 },
                 "relop": "neq",
-                "rhs": "s390x"
+                "rhs": "riscv64"
               }
             },
             "logop": "and",
@@ -3679,7 +4236,7 @@
                 "id": "arch"
               },
               "relop": "neq",
-              "rhs": "riscv64"
+              "rhs": "ppc64"
             }
           }
         ],
@@ -3689,7 +4246,7 @@
         "conditions": [
           {
             "lhs": {
-              "arg": "0.42",
+              "arg": "0.44",
               "prefix_relop": "geq"
             },
             "logop": "and",
@@ -3705,28 +4262,39 @@
         "val": "flexdll"
       }
     ],
-    "dev-repo": "git+https://github.com/ocaml/ocaml#5.1",
-    "extra-source": {
-      "section": {
-        "ocaml-base-compiler.install": {
-          "checksum": [
-            "sha256=79f2a1a5044a91350a0eb6ce12e261a72a2855c094c425cddf3860e58c486678",
-            "md5=3e969b841df1f51ca448e6e6295cb451"
-          ],
-          "src": "https://raw.githubusercontent.com/ocaml/ocaml/8c17fd444391392c5f9801241374d749c080c1a8/ocaml-variants.install"
-        }
-      }
-    },
+    "depopts": [
+      "ocaml-option-32bit",
+      "ocaml-option-afl",
+      "ocaml-option-bytecode-only",
+      "ocaml-option-no-flat-float-array",
+      "ocaml-option-flambda",
+      "ocaml-option-fp",
+      "ocaml-option-no-compression",
+      "ocaml-option-musl",
+      "ocaml-option-leak-sanitizer",
+      "ocaml-option-address-sanitizer",
+      "ocaml-option-static",
+      "ocaml-option-tsan"
+    ],
+    "dev-repo": "git+https://github.com/ocaml/ocaml.git#5.5",
     "files-contents": {},
-    "flags": {
-      "id": "compiler"
-    },
     "homepage": "https://ocaml.org",
     "install": [
+      "sh",
+      "tools/opam/process.sh",
       {
         "id": "make"
       },
-      "install"
+      "install",
+      {
+        "id": "_:build-id"
+      },
+      {
+        "id": "_:name"
+      },
+      {
+        "id": "prefix"
+      }
     ],
     "isLocal": false,
     "license": "LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception",
@@ -3734,78 +4302,94 @@
       "David Allsopp <dra27@dra27.uk>",
       "Florian Angeletti <florian.angeletti@inria.fr>"
     ],
-    "name": "ocaml-base-compiler",
+    "name": "ocaml-compiler",
     "opam-version": "2.0",
-    "setenv": {
-      "lhs": {
-        "id": "CAML_LD_LIBRARY_PATH"
-      },
-      "relop": "eq",
-      "rhs": "%{lib}%/stublibs"
-    },
-    "synopsis": "Official release 5.1.1",
-    "url": {
-      "section": {
-        "checksum": "sha256=57f7b382b3d71198413ede405d95ef3506f1cdc480cda1dca1e26b37cb090e17",
-        "src": "https://github.com/ocaml/ocaml/archive/5.1.1.tar.gz"
-      }
-    },
-    "version": "5.1.1",
-    "x-env-path-rewrite": [
-      [
-        {
-          "id": "CAML_LD_LIBRARY_PATH"
-        },
-        {
-          "group": [
-            {
-              "conditions": [
-                {
-                  "lhs": {
-                    "id": "os"
-                  },
-                  "relop": "eq",
-                  "rhs": "win32"
-                }
-              ],
-              "val": ";"
-            },
-            {
-              "conditions": [
-                {
-                  "lhs": {
-                    "id": "os"
-                  },
-                  "relop": "neq",
-                  "rhs": "win32"
-                }
-              ],
-              "val": ":"
-            }
-          ]
-        },
-        "target"
-      ]
-    ],
-    "x-revision": "8"
-  },
-  "ocaml-compiler-libs": {
-    "authors": [
-      "Jane Street Group, LLC"
-    ],
-    "bug-reports": "https://github.com/janestreet/ocaml-compiler-libs/issues",
-    "build": [
+    "post-messages": [
       {
         "conditions": [
           {
-            "id": "dev"
+            "lhs": {
+              "lhs": {
+                "arg": {
+                  "id": "failure"
+                },
+                "pfxop": "not"
+              },
+              "logop": "and",
+              "rhs": {
+                "arg": {
+                  "id": "_:cloned"
+                },
+                "pfxop": "not"
+              }
+            },
+            "logop": "and",
+            "rhs": {
+              "lhs": {
+                "id": "compiler-cloning:version"
+              },
+              "relop": "neq",
+              "rhs": "disabled"
+            }
           }
         ],
-        "val": [
-          "dune",
-          "subst"
-        ]
+        "val": "This switch had to be compiled from sources, but future switches with the 🐌\nsame compiler version and configuration should assemble instantly."
       },
+      {
+        "conditions": [
+          {
+            "lhs": {
+              "arg": {
+                "id": "failure"
+              },
+              "pfxop": "not"
+            },
+            "logop": "and",
+            "rhs": {
+              "lhs": {
+                "id": "compiler-cloning:version"
+              },
+              "relop": "eq",
+              "rhs": "disabled"
+            }
+          }
+        ],
+        "val": "As requested, this switch was compiled from sources 😴"
+      },
+      {
+        "conditions": [
+          {
+            "lhs": {
+              "arg": {
+                "id": "failure"
+              },
+              "pfxop": "not"
+            },
+            "logop": "and",
+            "rhs": {
+              "id": "_:cloned"
+            }
+          }
+        ],
+        "val": "Switch cloned by %{_:clone-mechanism}% from %{_:clone-source}% 💨"
+      }
+    ],
+    "synopsis": "Official release of OCaml 5.5.2",
+    "url": {
+      "section": {
+        "checksum": "sha256=bb3ffef5e4fce4f04915b9f254f570663311e1f227fd669aa87a5ef7de9a1523",
+        "src": "https://github.com/ocaml/ocaml/releases/download/5.5.2/ocaml-5.5.2.tar.gz"
+      }
+    },
+    "version": "5.5.2",
+    "x-revision": "3"
+  },
+  "ocaml-compiler-libs": {
+    "authors": [
+      "Jane Street Group, LLC <opensource@janestreet.com>"
+    ],
+    "bug-reports": "https://github.com/janestreet/ocaml-compiler-libs/issues",
+    "build": [
       [
         "dune",
         "build",
@@ -3816,23 +4400,6 @@
         "-j",
         {
           "id": "jobs"
-        },
-        "@install",
-        {
-          "conditions": [
-            {
-              "id": "with-test"
-            }
-          ],
-          "val": "@runtest"
-        },
-        {
-          "conditions": [
-            {
-              "id": "with-doc"
-            }
-          ],
-          "val": "@doc"
         }
       ]
     ],
@@ -3840,24 +4407,8 @@
       {
         "conditions": [
           {
-            "arg": "2.8",
+            "arg": "5.2.0",
             "prefix_relop": "geq"
-          }
-        ],
-        "val": "dune"
-      },
-      {
-        "conditions": [
-          {
-            "lhs": {
-              "arg": "4.04.1",
-              "prefix_relop": "geq"
-            },
-            "logop": "and",
-            "rhs": {
-              "arg": "5.2.0",
-              "prefix_relop": "lt"
-            }
           }
         ],
         "val": "ocaml"
@@ -3865,148 +4416,33 @@
       {
         "conditions": [
           {
-            "id": "with-doc"
+            "arg": "1.5.1",
+            "prefix_relop": "geq"
           }
         ],
-        "val": "odoc"
+        "val": "dune"
       }
     ],
-    "description": "\nThis packages exposes the OCaml compiler libraries repackages under\nthe toplevel names Ocaml_common, Ocaml_bytecomp, Ocaml_optcomp, ...",
+    "description": "\n\nThis packages exposes the OCaml compiler libraries repackages under\nthe toplevel names Ocaml_common, Ocaml_bytecomp, Ocaml_optcomp, ...\n",
     "dev-repo": "git+https://github.com/janestreet/ocaml-compiler-libs.git",
     "files-contents": {},
     "homepage": "https://github.com/janestreet/ocaml-compiler-libs",
     "isLocal": false,
     "license": "MIT",
-    "maintainer": [
-      "Jane Street developers"
-    ],
+    "maintainer": "opensource@janestreet.com",
     "name": "ocaml-compiler-libs",
     "opam-version": "2.0",
     "synopsis": "OCaml compiler libraries repackaged",
     "url": {
       "section": {
         "checksum": [
-          "sha256=4ec9c9ec35cc45c18c7a143761154ef1d7663036a29297f80381f47981a07760",
-          "sha512=978dba8dfa61f98fa24fda7a9c26c2e837081f37d1685fe636dc19cfc3278a940cf01a10293504b185c406706bc1008bc54313d50f023bcdea6d5ac6c0788b35"
+          "md5=aaf66efea8752475c25a942443579b41",
+          "sha512=c5cd418b0eb74e00c3f63235754bbdb3a3328ac743d6ae885424d8c50b4edaa7068572e689cb3456d222793283927f2984a1ff840b1bc3817f810b5314faf897"
         ],
-        "src": "https://github.com/janestreet/ocaml-compiler-libs/releases/download/v0.12.4/ocaml-compiler-libs-v0.12.4.tbz"
+        "src": "https://github.com/janestreet/ocaml-compiler-libs/archive/refs/tags/v0.17.0.tar.gz"
       }
     },
-    "version": "v0.12.4",
-    "x-commit-hash": "8cd12f18bb7171c2b67d661868c4271fae528d93"
-  },
-  "ocaml-config": {
-    "authors": [
-      "Louis Gesbert <louis.gesbert@ocamlpro.com>",
-      "David Allsopp <david.allsopp@metastack.com>"
-    ],
-    "bug-reports": "https://github.com/ocaml/opam/issues",
-    "depends": [
-      {
-        "lhs": {
-          "lhs": {
-            "lhs": {
-              "conditions": [
-                {
-                  "lhs": {
-                    "arg": "5.0.0~",
-                    "prefix_relop": "geq"
-                  },
-                  "logop": "or",
-                  "rhs": {
-                    "lhs": {
-                      "id": "os"
-                    },
-                    "relop": "eq",
-                    "rhs": "win32"
-                  }
-                }
-              ],
-              "val": "ocaml-base-compiler"
-            },
-            "logop": "or",
-            "rhs": {
-              "conditions": [
-                {
-                  "lhs": {
-                    "arg": "5.0.0~",
-                    "prefix_relop": "geq"
-                  },
-                  "logop": "or",
-                  "rhs": {
-                    "lhs": {
-                      "id": "os"
-                    },
-                    "relop": "eq",
-                    "rhs": "win32"
-                  }
-                }
-              ],
-              "val": "ocaml-variants"
-            }
-          },
-          "logop": "or",
-          "rhs": {
-            "conditions": [
-              {
-                "lhs": {
-                  "arg": "5.0.0~",
-                  "prefix_relop": "geq"
-                },
-                "logop": "or",
-                "rhs": {
-                  "lhs": {
-                    "id": "os"
-                  },
-                  "relop": "eq",
-                  "rhs": "win32"
-                }
-              }
-            ],
-            "val": "ocaml-system"
-          }
-        },
-        "logop": "or",
-        "rhs": {
-          "conditions": [
-            {
-              "arg": "4.12.0~",
-              "prefix_relop": "geq"
-            }
-          ],
-          "val": "dkml-base-compiler"
-        }
-      }
-    ],
-    "description": "\nThis package is used by the OCaml package to set-up its variables.",
-    "extra-source": {
-      "section": {
-        "gen_ocaml_config.ml.in": {
-          "checksum": [
-            "sha256=a9ad8d84a08961159653a978db92d10f694510182b206cacb96d5c9f63b5121e",
-            "md5=c0a50fb1f6ffe7a48bf8600e83ae6d38"
-          ],
-          "src": "https://raw.githubusercontent.com/ocaml/ocaml/66f33f6e08857f3c3cb53fc1759fbad6860c59bd/tools/opam/gen_ocaml_config.ml.in"
-        },
-        "ocaml-config.install": {
-          "checksum": [
-            "sha256=6e4fd93f4cce6bad0ed3c08afd0248dbe7d7817109281de6294e5b5ef5597051",
-            "md5=8e50c5e2517d3463b3aad649748cafd7"
-          ],
-          "src": "https://raw.githubusercontent.com/ocaml/ocaml/363fb9f5a2fb87dbd5f8cc579af87dd04e14343b/tools/opam/ocaml-config.install"
-        }
-      }
-    },
-    "files-contents": {},
-    "homepage": "https://opam.ocaml.org/",
-    "isLocal": false,
-    "license": "ISC",
-    "maintainer": "David Allsopp <david@tarides.com>",
-    "name": "ocaml-config",
-    "opam-version": "2.0",
-    "substs": "gen_ocaml_config.ml",
-    "synopsis": "OCaml Switch Configuration",
-    "version": "3"
+    "version": "v0.17.0"
   },
   "ocaml-options-vanilla": {
     "authors": [
@@ -4451,9 +4887,33 @@
         ],
         "val": "dune"
       },
-      "ocaml",
-      "js_of_ocaml",
-      "melange",
+      {
+        "conditions": [
+          {
+            "arg": "5.5.2",
+            "prefix_relop": "eq"
+          }
+        ],
+        "val": "ocaml"
+      },
+      {
+        "conditions": [
+          {
+            "arg": "6.5.0",
+            "prefix_relop": "eq"
+          }
+        ],
+        "val": "js_of_ocaml"
+      },
+      {
+        "conditions": [
+          {
+            "arg": "7.0.1-55",
+            "prefix_relop": "eq"
+          }
+        ],
+        "val": "melange"
+      },
       {
         "conditions": [
           {
@@ -4516,8 +4976,8 @@
     "name": "rrbvec",
     "opam-version": "2.0",
     "src": {
-      "hash": "sha256-zYT7cMMWJivVSB6H/vUDnaajvUOYddh0MF2Zu/wIGq0=",
-      "rev": "e1477948b50e6d8d44f9af4222e3cfa201fcd20b",
+      "hash": "sha256-ZzcmVbqOfusnH15gZDtHYxs/USQ75OwQ9ZhEzid5WhE=",
+      "rev": "273fca0fed9486e60143de87df98bb1a292d32bd",
       "subdir": "/",
       "url": "https://github.com/logseq/rrbvec.git"
     },
