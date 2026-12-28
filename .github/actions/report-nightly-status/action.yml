@@ -1,0 +1,163 @@
+name: Report nightly status
+description: >-
+  Open, update, or close the rolling failure tracking issue for a scheduled
+  nightly workflow run.
+inputs:
+  mode:
+    description: "Either failure or recovery"
+    required: true
+  issue-title:
+    description: "Exact title of the rolling failure issue"
+    required: true
+  issue-marker:
+    description: "HTML comment marker identifying the rolling failure issue"
+    required: true
+  workflow-label:
+    description: "Human-readable workflow label used in the issue body"
+    required: true
+  failure-summary:
+    description: "Job result summary appended to failure comments"
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Update rolling failure issue
+      uses: actions/github-script@v9
+      env:
+        MODE: ${{ inputs.mode }}
+        ISSUE_TITLE: ${{ inputs.issue-title }}
+        ISSUE_MARKER: ${{ inputs.issue-marker }}
+        WORKFLOW_LABEL: ${{ inputs.workflow-label }}
+        FAILURE_SUMMARY: ${{ inputs.failure-summary }}
+        FAILURE_LABELS: type(bug),area(ci),area(automation),area(nightly),status(needs-manual-review),priority(p2),origin(automated)
+        RECOVERED_LABEL: status(recovered)
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      with:
+        script: |
+          const owner = context.repo.owner;
+          const repo = context.repo.repo;
+          const mode = process.env.MODE;
+          const title = process.env.ISSUE_TITLE;
+          const marker = process.env.ISSUE_MARKER;
+          const workflowLabel = process.env.WORKFLOW_LABEL;
+          const failureSummary = process.env.FAILURE_SUMMARY;
+          const failureLabels = process.env.FAILURE_LABELS.split(",").filter(Boolean);
+          const recoveredLabel = process.env.RECOVERED_LABEL;
+          const runUrl = process.env.RUN_URL;
+          const timestamp = new Date().toISOString();
+
+          if (mode !== "failure" && mode !== "recovery") {
+            throw new Error(`Invalid mode input: ${mode}`);
+          }
+
+          const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+            owner,
+            repo,
+            state: "open",
+            per_page: 100
+          });
+
+          const existing = openIssues.find(
+            (issue) =>
+              !issue.pull_request &&
+              issue.user &&
+              issue.user.login === "github-actions[bot]" &&
+              issue.title === title &&
+              issue.body &&
+              issue.body.includes(marker)
+          );
+
+          if (mode === "failure") {
+            const bodyLines = [
+              marker,
+              `${workflowLabel} failed on a scheduled run.`,
+              "",
+              `First failed run: ${runUrl}`,
+            ];
+            if (failureSummary) {
+              bodyLines.push(`Results: ${failureSummary}`);
+            }
+            bodyLines.push(
+              "",
+              "This is a rolling issue; new failures are added as comments."
+            );
+            const body = bodyLines.join("\n");
+
+            const commentLines = [
+              `Failure detected at ${timestamp}.`,
+              `Run: ${runUrl}`
+            ];
+            if (failureSummary) {
+              commentLines.push(failureSummary);
+            }
+            const commentBody = commentLines.join("\n");
+
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: existing.number,
+                body: commentBody
+              });
+              await github.rest.issues.addLabels({
+                owner,
+                repo,
+                issue_number: existing.number,
+                labels: failureLabels
+              });
+              core.info(`Updated existing issue #${existing.number}`);
+            } else {
+              const created = await github.rest.issues.create({
+                owner,
+                repo,
+                title,
+                body,
+                labels: failureLabels
+              });
+              core.info(`Created issue #${created.data.number}`);
+            }
+            return;
+          }
+
+          if (!existing) {
+            core.info("No open rolling nightly failure issue to close.");
+            return;
+          }
+
+          await github.rest.issues.createComment({
+            owner,
+            repo,
+            issue_number: existing.number,
+            body: [
+              `Recovery detected at ${timestamp}.`,
+              `Successful run: ${runUrl}`,
+              "Closing this rolling failure issue."
+            ].join("\n")
+          });
+
+          await github.rest.issues.removeLabel({
+            owner,
+            repo,
+            issue_number: existing.number,
+            name: "status(needs-manual-review)"
+          }).catch((error) => {
+            if (error.status !== 404) {
+              throw error;
+            }
+          });
+
+          await github.rest.issues.addLabels({
+            owner,
+            repo,
+            issue_number: existing.number,
+            labels: [recoveredLabel]
+          });
+
+          await github.rest.issues.update({
+            owner,
+            repo,
+            issue_number: existing.number,
+            state: "closed"
+          });
+          core.info(`Closed issue #${existing.number}`);

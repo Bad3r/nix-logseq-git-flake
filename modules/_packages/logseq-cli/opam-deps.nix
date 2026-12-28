@@ -25,9 +25,9 @@
 # import-from-derivation, so every evaluation of logseq-cli (including a
 # consumer's `nix flake check --no-build`) would build opam2json, the solver and
 # one opam2json run per package before the derivation exists. `opamDefs`
-# (passthru `logseq-cli.opamDefs`) runs materializeOpamProject once per flake
-# system and scripts/update-nightly.sh commits the shared result as
-# opam-defs.json; evaluation only reads that JSON.
+# (passthru `logseq-cli.opamDefs`) runs materializeOpamProject for both Linux
+# systems. The Mac workflow snapshots that solve with its matching CLI source.
+# Evaluation only reads the corresponding opam-defs.json.
 #
 # materializeOpamProject reads the committed cli/logseq-cli.opam (do not use the
 # dune-project path: it bootstraps opam-file generation with a dune older than the
@@ -66,10 +66,8 @@ let
       '';
   projectName = "logseq-cli";
   # opam's platform variables filter `depends:` and `available:` during the solve
-  # and parameterize each package's build. Overriding them lets one Linux runner
-  # solve for every system, using opam-nix's own host-to-variable mapping.
-  # update-nightly.sh fails when the per-system solves differ, so one committed
-  # solve serves every system with only its build env injected here.
+  # and parameterize each package's build. Linux compares both native targets.
+  # The Mac workflow builds the CLI from that solve before advancing its snapshot.
   platformEnv =
     target:
     let
@@ -101,7 +99,9 @@ let
           };
     }) opamDefsSystems
   );
-  defs = lib.importJSON ./opam-defs.json;
+  defs = lib.importJSON (
+    if pkgs.stdenv.hostPlatform.isDarwin then ../../../data/darwin/opam-defs.json else ./opam-defs.json
+  );
   # The committed solve determines the versions used at build time.
   solvedCompiler = defs.ocaml-base-compiler.version or null;
   solvedDune = defs.dune.version or "missing";

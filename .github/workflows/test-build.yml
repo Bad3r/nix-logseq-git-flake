@@ -1,7 +1,7 @@
 name: Test Build
 
-# Pull request and dispatch workflow that exercises the full nightly pipeline
-# (shared build matrix + publish + manifest regen + flake check) against an
+# Pull request and dispatch workflow that exercises the Linux nightly pipeline
+# (Linux build matrix + publish + manifest regen + flake check) against an
 # ISOLATED, auto-deleted prerelease. It never commits a manifest bump and never
 # touches main, so downstream consumers (which read the committed
 # data/logseq-nightly.json) cannot pick it up. Design:
@@ -112,6 +112,7 @@ jobs:
     cache-mode: read
     uses: ./.github/workflows/build-desktop.yml
     with:
+      build_aarch64_darwin: false
       logseq_ref: ${{ github.event.inputs.logseq_branch || 'master' }}
 
   publish-test:
@@ -127,10 +128,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh run download "${{ github.run_id }}" --repo "${{ github.repository }}" --dir builds
 
-      # Composite defaults cover the isolated test flow: all systems, this
-      # repo, tag test-<datestring>-<run_id>.
       - name: Resolve build metadata (isolated test tag)
         uses: ./.github/actions/resolve-build-metadata
+        with:
+          systems: x86_64-linux,aarch64-linux
 
       - name: Install Nix
         uses: cachix/install-nix-action@v31

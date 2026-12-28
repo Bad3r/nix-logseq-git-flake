@@ -12,19 +12,27 @@ let
     isString
     readFile
     removeAttrs
-    toFile
-    toJSON
     tryEval
     ;
   base = fromJSON (readFile ../../data/logseq-nightly.json);
-  load =
-    manifest:
+  mac = base // {
+    assets.aarch64-darwin = base.assets.aarch64-linux;
+  };
+  loadFor =
+    darwin: parsed:
     import ../../lib/loadManifest.nix {
-      inherit lib;
-      manifestPath = toFile "manifest-under-test.json" (toJSON manifest);
+      inherit lib darwin parsed;
     };
+  load = loadFor false;
   rejects = manifest: !(tryEval (load manifest)).success;
   cases = {
+    missingArm = base // {
+      assets = removeAttrs base.assets [ "aarch64-linux" ];
+    };
+    missingX64 = base // {
+      assets = removeAttrs base.assets [ "x86_64-linux" ];
+    };
+    onlyDarwin = mac;
     topLevelArray = [ ];
     missingKey = removeAttrs base [ "tag" ];
     numericHash = base // {
@@ -85,12 +93,16 @@ let
   };
   accepted = lib.filter (name: !rejects cases.${name}) (attrNames cases);
 in
-lib.throwIf (accepted != [ ])
-  "loadManifest accepted malformed manifests: ${lib.concatStringsSep ", " accepted}"
+lib.throwIf ((tryEval (loadFor true base)).success || !isString (loadFor true mac).tag)
+  "Expected a dedicated Darwin manifest with a Darwin asset."
   (
-    lib.throwIf (!isString (load base).tag) "loadManifest rejected the current manifest." (
-      pkgs.runCommand "logseq-manifest-validation-check" { } ''
-        touch $out
-      ''
-    )
+    lib.throwIf (accepted != [ ])
+      "loadManifest accepted malformed manifests: ${lib.concatStringsSep ", " accepted}"
+      (
+        lib.throwIf (!isString (load base).tag) "loadManifest rejected the current manifest." (
+          pkgs.runCommand "logseq-manifest-validation-check" { } ''
+            touch $out
+          ''
+        )
+      )
   )

@@ -17,8 +17,12 @@
 #   ASSETS_JSON       - compact JSON array from resolve-build-metadata outputs
 #   RELEASE_URL       - URL of the GitHub release
 #   KEEP_RELEASE      - "true"/"false" whether assets are kept after the run
-#   VALIDATE_RAN      - "true"/"false" whether flake validation ran
-#   VALIDATE_SKIP_REASON - reason validation was skipped (when VALIDATE_RAN != true)
+#   VALIDATE_MODE     - "auto" or "skip"
+#   CANONICAL_REPO    - "true"/"false" exact match for logseq/logseq
+#   LINUX_BUILD_RESULT       - result of the Linux reusable build
+#   LINUX_VALIDATION_RESULT  - result of the Linux validation job
+#   DARWIN_BUILD_RESULT     - result of the Darwin reusable build
+#   DARWIN_VALIDATION_RESULT - outcome of the native Darwin validation step
 #   VERSION           - Logseq version string
 #   REVISION          - upstream commit SHA (40 hex chars)
 
@@ -35,8 +39,12 @@ SEL_DARWIN="${SEL_DARWIN:-false}"
 ASSETS_JSON="${ASSETS_JSON:-[]}"
 RELEASE_URL="${RELEASE_URL:-}"
 KEEP_RELEASE="${KEEP_RELEASE:-true}"
-VALIDATE_RAN="${VALIDATE_RAN:-false}"
-VALIDATE_SKIP_REASON="${VALIDATE_SKIP_REASON:-}"
+VALIDATE_MODE="${VALIDATE_MODE:-auto}"
+CANONICAL_REPO="${CANONICAL_REPO:-false}"
+LINUX_BUILD_RESULT="${LINUX_BUILD_RESULT:-skipped}"
+LINUX_VALIDATION_RESULT="${LINUX_VALIDATION_RESULT:-skipped}"
+DARWIN_BUILD_RESULT="${DARWIN_BUILD_RESULT:-skipped}"
+DARWIN_VALIDATION_RESULT="${DARWIN_VALIDATION_RESULT:-skipped}"
 VERSION="${VERSION:-}"
 REVISION="${REVISION:-}"
 
@@ -76,6 +84,30 @@ render_row() {
   fi
 }
 
+render_validation() {
+  local platform="$1" selected="$2" build="$3" result="$4" missing_arch="$5"
+  if [ "$VALIDATE_MODE" = "skip" ]; then
+    printf '%s validation skipped because validate=skip.\n\n' "$platform"
+  elif [ "$CANONICAL_REPO" != "true" ]; then
+    printf '%s validation skipped because it requires a logseq/logseq source.\n\n' "$platform"
+  elif [ "$selected" != "true" ]; then
+    printf '%s validation skipped because %s.\n\n' "$platform" "$missing_arch"
+  else
+    case "$result" in
+    success) printf '%s validation passed.\n\n' "$platform" ;;
+    failure) printf '%s validation failed. [Logs](%s)\n\n' "$platform" "$RUN_URL" ;;
+    cancelled) printf '%s validation was cancelled. [Logs](%s)\n\n' "$platform" "$RUN_URL" ;;
+    *)
+      if [ "$build" = "success" ]; then
+        printf '%s validation did not run. [Logs](%s)\n\n' "$platform" "$RUN_URL"
+      else
+        printf '%s validation did not run to completion. [Build logs](%s)\n\n' "$platform" "$RUN_URL"
+      fi
+      ;;
+    esac
+  fi
+}
+
 # --- Header ---
 
 {
@@ -102,12 +134,12 @@ render_row() {
 
   # --- Flake validation ---
 
-  if [ "$VALIDATE_RAN" = "true" ]; then
-    printf 'Flake validation: ran\n\n'
-  else
-    reason="${VALIDATE_SKIP_REASON:-unknown reason}"
-    printf 'Flake validation: skipped (%s)\n\n' "$reason"
+  both_linux=false
+  if [ "$SEL_X64" = "true" ] && [ "$SEL_ARM" = "true" ]; then
+    both_linux=true
   fi
+  render_validation Linux "$both_linux" "$LINUX_BUILD_RESULT" "$LINUX_VALIDATION_RESULT" "it requires both Linux builds"
+  render_validation Darwin "$SEL_DARWIN" "$DARWIN_BUILD_RESULT" "$DARWIN_VALIDATION_RESULT" "the Darwin build was not selected"
 
   # --- Release link ---
 

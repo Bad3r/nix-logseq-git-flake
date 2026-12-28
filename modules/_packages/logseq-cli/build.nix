@@ -44,14 +44,8 @@ stdenv.mkDerivation {
   pname = "logseq-cli";
   inherit version src;
 
-  # Temporary upstream fixes; each patch header documents the bug and its
-  # removal condition. The set is the manifest patches[] cli:true subset
-  # (data/logseq-nightly.json), mapped to basenames in logseq-nightly.nix. The
-  # nightly desktop build applies the patches/logseq-*.patch glob directly in
-  # .github/workflows/build-desktop.yml; the manifest list only owns the
-  # per-patch cli flag the CLI build reads. Patching here (not in the source
-  # FOD) keeps cliSrcHash and the dependency FODs unchanged.
-  patches = map (name: ../../../patches + "/${name}") cliPatches;
+  # Patch after fetching to keep the source and dependency hashes reusable.
+  patches = cliPatches;
 
   # keytar (db-worker OS-keychain access) ships no usable prebuilt for this Node
   # ABI, so its native addon is compiled from source with node-gyp (see the

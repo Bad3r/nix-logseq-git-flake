@@ -93,7 +93,6 @@ runs:
         [[ "$datestring" =~ ^[0-9]{8}$ ]] || { echo "Invalid datestring in meta.txt: ${datestring}" >&2; exit 1; }
         tag="${TAG_PREFIX}${datestring}${TAG_SUFFIX}"
         {
-          echo "LOGSEQ_VERSION=${version}"
           echo "LOGSEQ_REV=${revision}"
           echo "BUILD_REVISION=${revision}"
           echo "NIGHTLY_TAG=${tag}"
@@ -102,16 +101,31 @@ runs:
         } >>"$GITHUB_ENV"
         assets_json="[]"
         present_tarballs=()
+        resolved_version=""
         url_encode_segment() {
           jq -rn --arg value "$1" '$value | @uri'
         }
         encoded_tag="$(url_encode_segment "$tag")"
         emit_system() {
           local system="$1" glob="$2" hashname="$3" tarvar="$4" urlvar="$5" shavar="$6"
-          local tarball hash_file asset_name encoded_asset url hash
+          local tarball hash_file asset_name encoded_asset url hash version_file leg_version
           tarball="$(find_one "$glob" "$system tarball")"
           hash_file="$(find_one "$hashname" "$system hash")"
           asset_name="$(basename "$tarball")"
+          version_file="$(dirname "$tarball")/VERSION"
+          [ -f "$version_file" ] || { echo "Required artifact missing: $system VERSION ($version_file)" >&2; exit 1; }
+          leg_version="$(tr -d '\r\n' <"$version_file")"
+          [[ "$leg_version" =~ ^[A-Za-z0-9._+-]+$ ]] || { echo "Invalid version in $version_file: ${leg_version}" >&2; exit 1; }
+          [[ "$asset_name" == "${glob/\*/$leg_version}" ]] || {
+            echo "Tarball ${asset_name} does not match ${version_file} (${leg_version})" >&2
+            exit 1
+          }
+          if [ -z "$resolved_version" ]; then
+            resolved_version="$leg_version"
+          elif [ "$leg_version" != "$resolved_version" ]; then
+            echo "Build leg ${system} packaged version ${leg_version}, differing from ${resolved_version}" >&2
+            exit 1
+          fi
           encoded_asset="$(url_encode_segment "$asset_name")"
           url="https://github.com/${REPO}/releases/download/${encoded_tag}/${encoded_asset}"
           hash="$(tr -d '\r\n' <"$hash_file")"
@@ -135,8 +149,12 @@ runs:
             *) echo "Unknown system: $system" >&2; exit 1 ;;
           esac
         done
+        if [ -n "$resolved_version" ]; then
+          version="$resolved_version"
+        fi
         # Newline-joined tarball list; publish-release-assets uses it as the default asset set.
         {
+          echo "LOGSEQ_VERSION=${version}"
           echo "RELEASE_ASSETS<<EOF_RELEASE_ASSETS"
           printf '%s\n' "${present_tarballs[@]}"
           echo "EOF_RELEASE_ASSETS"

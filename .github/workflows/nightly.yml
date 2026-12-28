@@ -2,8 +2,7 @@ name: Nightly Build
 
 on:
   schedule:
-    # Off the top of the hour: GitHub delays or drops schedules at :00, and
-    # the 00:00 slot was starting 13-14 h late into peak macOS arm64 demand.
+    # Avoid the top of the hour when schedules are often delayed.
     - cron: "23 3 * * *"
   workflow_dispatch:
     inputs:
@@ -26,13 +25,18 @@ jobs:
   build:
     uses: ./.github/workflows/build-desktop.yml
     with:
+      build_aarch64_darwin: false
       logseq_branch: ${{ github.event.inputs.logseq_branch || 'master' }}
 
   publish-release:
-    if: github.event_name == 'schedule' || inputs.publish_release == true
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish_release == true)
     runs-on: ubuntu-24.04
     needs: build
+    outputs:
+      lock_changed: ${{ steps.commit.outputs.lock_changed }}
+      revision: ${{ steps.commit.outputs.revision }}
     permissions:
+      actions: read # download the desktop artifacts
       contents: write # push the manifest bump and publish the release
       statuses: write # attach test-build-required to the bump commit
     concurrency:
@@ -42,6 +46,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Download packaged builds
         env:
@@ -49,45 +54,11 @@ jobs:
         run: gh run download "${{ github.run_id }}" --repo "${{ github.repository }}" --dir builds
 
       - name: Resolve build metadata
-        env:
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          meta="$(find builds -name meta.txt | head -1)"
-          x64_tar="$(find builds -name 'logseq-linux-x64-*.tar.gz' | head -1)"
-          arm64_tar="$(find builds -name 'logseq-linux-arm64-*.tar.gz' | head -1)"
-          darwin_arm64_tar="$(find builds -name 'logseq-darwin-arm64-*.tar.gz' | head -1)"
-          notes="$(find builds -name release-notes.md | head -1)"
-          x64_hash_file="$(find builds -name 'hash-x64.txt' | head -1)"
-          arm64_hash_file="$(find builds -name 'hash-arm64.txt' | head -1)"
-          darwin_arm64_hash_file="$(find builds -name 'hash-darwin-arm64.txt' | head -1)"
-          for f in "$meta" "$x64_tar" "$arm64_tar" "$darwin_arm64_tar" "$notes" "$x64_hash_file" "$arm64_hash_file" "$darwin_arm64_hash_file"; do
-            test -n "$f" || { echo "Required artifact file missing" >&2; exit 1; }
-          done
-          # meta.txt holds trusted build-step outputs (version/revision/datestring).
-          version="$(grep -E '^version=' "$meta" | cut -d= -f2-)"
-          revision="$(grep -E '^revision=' "$meta" | cut -d= -f2-)"
-          datestring="$(grep -E '^datestring=' "$meta" | cut -d= -f2-)"
-          tag="nightly-${datestring}"
-          darwin_arm64_asset_url="https://github.com/${REPO}/releases/download/${tag}/$(basename "$darwin_arm64_tar")"
-          darwin_arm64_asset_sha256="$(cat "$darwin_arm64_hash_file")"
-          {
-            echo "LOGSEQ_VERSION=${version}"
-            echo "LOGSEQ_REV=${revision}"
-            echo "NIGHTLY_TAG=${tag}"
-            echo "RELEASE_TAG=${tag}"
-            echo "BUILD_REVISION=${revision}"
-            echo "X64_TARBALL=${x64_tar}"
-            echo "ARM64_TARBALL=${arm64_tar}"
-            echo "DARWIN_ARM64_TARBALL=${darwin_arm64_tar}"
-            echo "RELEASE_NOTES=${notes}"
-            echo "ASSET_URL_X86_64=https://github.com/${REPO}/releases/download/${tag}/$(basename "$x64_tar")"
-            echo "ASSET_SHA256_X86_64=$(cat "$x64_hash_file")"
-            echo "ASSET_URL_AARCH64=https://github.com/${REPO}/releases/download/${tag}/$(basename "$arm64_tar")"
-            echo "ASSET_SHA256_AARCH64=$(cat "$arm64_hash_file")"
-            echo "ASSET_URL_AARCH64_DARWIN=${darwin_arm64_asset_url}"
-            echo "ASSET_SHA256_AARCH64_DARWIN=${darwin_arm64_asset_sha256}"
-          } >>"$GITHUB_ENV"
+        uses: ./.github/actions/resolve-build-metadata
+        with:
+          systems: x86_64-linux,aarch64-linux
+          tag-prefix: nightly-
+          tag-suffix: ""
 
       - name: Install Nix
         uses: cachix/install-nix-action@v31
@@ -103,49 +74,40 @@ jobs:
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
           installCommand: bash "$GITHUB_WORKSPACE/scripts/install-cachix.sh"
 
+      - name: Check main did not drift before publishing release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/push-nightly.sh --check linux
+
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           rev_short="${BUILD_REVISION:0:7}"
-          release_assets=("$X64_TARBALL" "$ARM64_TARBALL" "$DARWIN_ARM64_TARBALL")
+          release_assets=("$X64_TARBALL" "$ARM64_TARBALL")
           publish_release() {
-            gh release delete "$RELEASE_TAG" -y || true
             gh release create "$RELEASE_TAG" "${release_assets[@]}" \
               --title "logseq-nightly-${rev_short}" \
               --notes-file "$RELEASE_NOTES" \
-              --target main
-          }
-          refresh_release_tag() {
-            local tag="$1"
-            local x64_url arm64_url darwin_arm64_url
-            x64_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/$(basename "$X64_TARBALL")"
-            arm64_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/$(basename "$ARM64_TARBALL")"
-            darwin_arm64_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/$(basename "$DARWIN_ARM64_TARBALL")"
-            NIGHTLY_TAG="$tag"
-            RELEASE_TAG="$tag"
-            ASSET_URL_X86_64="$x64_url"
-            ASSET_URL_AARCH64="$arm64_url"
-            ASSET_URL_AARCH64_DARWIN="$darwin_arm64_url"
-            {
-              echo "NIGHTLY_TAG=${NIGHTLY_TAG}"
-              echo "RELEASE_TAG=${RELEASE_TAG}"
-              echo "ASSET_URL_X86_64=${ASSET_URL_X86_64}"
-              echo "ASSET_URL_AARCH64=${ASSET_URL_AARCH64}"
-              echo "ASSET_URL_AARCH64_DARWIN=${ASSET_URL_AARCH64_DARWIN}"
-            } >>"$GITHUB_ENV"
+              --target "$GITHUB_SHA"
           }
           if output="$(publish_release 2>&1)"; then
             printf '%s\n' "$output"
           else
             printf '%s\n' "$output" >&2
-            if ! grep -Fq "tag_name was used by an immutable release" <<<"$output"; then
+            if ! grep -Eq "tag_name was used by an immutable release|release with the same tag name already exists|already_exists" <<<"$output"; then
               exit 1
             fi
-            fallback_tag="${RELEASE_TAG}-${GITHUB_RUN_ID}"
-            echo "Release tag ${RELEASE_TAG} is reserved by a deleted immutable release; retrying as ${fallback_tag}" >&2
-            refresh_release_tag "$fallback_tag"
+            fallback_tag="${RELEASE_TAG}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            echo "Release tag ${RELEASE_TAG} is already in use; retrying as ${fallback_tag}" >&2
+            {
+              echo "NIGHTLY_TAG=$fallback_tag"
+              echo "RELEASE_TAG=$fallback_tag"
+              echo "ASSET_URL_X86_64=${ASSET_URL_X86_64/$RELEASE_TAG/$fallback_tag}"
+              echo "ASSET_URL_AARCH64=${ASSET_URL_AARCH64/$RELEASE_TAG/$fallback_tag}"
+            } >>"$GITHUB_ENV"
+            RELEASE_TAG="$fallback_tag"
             publish_release
           fi
 
@@ -155,7 +117,16 @@ jobs:
       # nix flake check below validates the lock + manifest together, and the
       # commit step ships flake.lock with the bump.
       - name: Update flake inputs
-        run: nix flake update
+        run: |
+          set -euo pipefail
+          nix flake update
+          if ! git diff --quiet -- flake.lock; then
+            nix fmt
+            if ! git diff --quiet -- . ':!flake.lock'; then
+              echo "::warning title=flake.lock::Updated flake inputs change tracked file formatting; keeping the current flake.lock"
+              git checkout -- .
+            fi
+          fi
 
       - name: Update nightly manifest and CLI hashes
         run: bash scripts/update-nightly.sh
@@ -171,8 +142,10 @@ jobs:
           set -euo pipefail
           nix build --accept-flake-config --print-build-logs --no-link \
             --print-out-paths \
+            .#logseq-cli.src \
             .#logseq-cli.cliCljDeps \
             .#logseq-cli.cliPnpmDeps \
+            .#logseq-cli.cliBundlePnpmDeps \
             | cachix push nix-logseq-git-flake
 
       - name: Configure git
@@ -180,20 +153,23 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Format repository
-        run: nix fmt
+      - name: Format generated data
+        run: nix fmt -- data/logseq-nightly.json modules/_packages/logseq-cli/opam-defs.json
 
       - name: Validate flake
         run: |
           nix flake check
 
       - name: Commit nightly update
+        id: commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          if git diff --quiet -- data/logseq-nightly.json flake.lock; then
-            echo "Manifest and flake.lock unchanged"
+          nightly_paths=(data/logseq-nightly.json modules/_packages/logseq-cli/opam-defs.json flake.lock)
+          if git diff --quiet -- "${nightly_paths[@]}"; then
+            echo "Manifest, opam definitions, and flake.lock unchanged"
+            echo "lock_changed=false" >>"$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -206,16 +182,13 @@ jobs:
             subject="chore: bump nightly manifest and flake inputs"
           elif [ "$lock_changed" = true ]; then
             subject="chore: update flake inputs"
-          else
+          elif [ "$manifest_changed" = true ]; then
             subject="chore: bump nightly manifest"
+          else
+            subject="chore: update nightly opam definitions"
           fi
 
-          # nix fmt above runs repo-wide, so a formatter input advanced by
-          # nix flake update can reformat tracked files beyond the manifest and
-          # lock. Stage every tracked modification: an unstaged file left here
-          # aborts the git rebase below on a dirty worktree, after the release
-          # is already published.
-          git add -u
+          git add -- "${nightly_paths[@]}"
           {
             echo "$subject"
             echo
@@ -230,35 +203,16 @@ jobs:
               echo "nix flake update refreshes flake.lock so pinned inputs advance in the same nightly commit."
             fi
             echo
-            echo "Validation: nix fmt"
+            echo "Validation: nix fmt on the generated manifest and opam definitions"
             echo "Validation: nix flake check"
           } | git commit -F -
 
-          repo_url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git fetch "$repo_url" main
-          git rebase FETCH_HEAD
-
-          commit_sha="$(git rev-parse HEAD)"
-          staging_branch="automation/nightly-manifest-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          cleanup_staging_branch() {
-            # Best-effort: a leaked automation/nightly-manifest-* ref is
-            # harmless, but a failed delete should be visible in the log.
-            git push "$repo_url" ":refs/heads/${staging_branch}" \
-              || echo "WARNING: could not delete staging ref ${staging_branch}" >&2
-          }
-          trap cleanup_staging_branch EXIT
-
-          # Branch protection requires test-build-required before the commit
-          # reaches main. Publish the commit object on a short-lived ref, then
-          # attach the status after the real nightly validation has passed.
-          git push "$repo_url" "HEAD:refs/heads/${staging_branch}"
-          gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${commit_sha}" \
-            -f state=success \
-            -f context="test-build-required" \
-            -f description="Nightly publish-release validated this manifest bump." \
-            -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-
-          git push "$repo_url" HEAD:main
+          bash .github/scripts/push-nightly.sh linux
+          revision="$(git rev-parse HEAD)"
+          {
+            echo "lock_changed=${lock_changed}"
+            echo "revision=${revision}"
+          } >>"$GITHUB_OUTPUT"
 
       # cachix push re-uploads any path of the closure that Cachix GC evicted
       # (it skips the rest), and the pin keeps the closure out of the next GC.
@@ -282,24 +236,11 @@ jobs:
             "$closure" --keep-revisions 3
 
   cache-cli-aarch64:
-    # publish-release caches the x86_64 logseq-cli via `nix flake check`, but
-    # the aarch64 finals are only ever built by validate.yml, which never runs
-    # on the bot's manifest commit (a GITHUB_TOKEN push triggers no workflows).
-    # Build them here on native runners so aarch64 consumers substitute the CLI
-    # instead of compiling the shadow-cljs release locally. The architecture-
-    # independent FODs are already in Cachix from publish-release, so each leg
-    # only compiles cljs:release plus the wrapper. Best-effort: a failure here
-    # does not undo the already-published release.
+    # A bot push does not trigger validate.yml. Warm the native ARM cache here.
     needs: publish-release
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - system: aarch64-linux
-            runner: ubuntu-24.04-arm
-          - system: aarch64-darwin
-            runner: macos-26
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-24.04-arm
+    env:
+      SYSTEM: aarch64-linux
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
@@ -324,8 +265,6 @@ jobs:
       # cachix-action's post-build-hook pushes these fresh native builds; the
       # help check doubles as an aarch64 smoke test (doctor + db-worker spawn).
       - name: Build and push logseq-cli
-        env:
-          SYSTEM: ${{ matrix.system }}
         run: |
           set -euo pipefail
           nix build --accept-flake-config --print-build-logs \
@@ -335,8 +274,6 @@ jobs:
       # Ungated by the build step, so a failed smoke test does not skip it.
       - name: Push and pin the logseq-cli opam closure
         if: ${{ !cancelled() }}
-        env:
-          SYSTEM: ${{ matrix.system }}
         run: |
           set -euo pipefail
           closure="$(nix build --accept-flake-config --no-link --print-out-paths \
@@ -345,90 +282,77 @@ jobs:
           cachix pin nix-logseq-git-flake "logseq-cli-opam-closure-${SYSTEM}" \
             "$closure" --keep-revisions 3
 
+  cache-cli-darwin:
+    # Best-effort warm of the Darwin CLI whenever Linux refreshes flake.lock.
+    needs: publish-release
+    if: needs['publish-release'].outputs.lock_changed == 'true' && needs['publish-release'].outputs.revision != ''
+    runs-on: macos-26
+    timeout-minutes: 60
+    continue-on-error: true
+    concurrency:
+      group: nightly-macos-cli-cache
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs['publish-release'].outputs.revision }}
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            accept-flake-config = true
+            fallback = true
+
+      - name: Setup Cachix
+        uses: cachix/cachix-action@v17
+        with:
+          name: nix-logseq-git-flake
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          installCommand: bash "$GITHUB_WORKSPACE/scripts/install-cachix.sh"
+
+      - name: Build and push logseq-cli
+        run: |
+          set -euo pipefail
+          nix build --accept-flake-config --print-build-logs \
+            .#packages.aarch64-darwin.logseq-cli \
+            .#checks.aarch64-darwin.logseq-cli-help
+
+      - name: Push and pin the logseq-cli opam closure
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          closure="$(nix build --accept-flake-config --no-link --print-out-paths \
+            .#packages.aarch64-darwin.logseq-cli.opamClosure)"
+          cachix push nix-logseq-git-flake "$closure"
+          cachix pin nix-logseq-git-flake logseq-cli-opam-closure-aarch64-darwin \
+            "$closure" --keep-revisions 3
+
   report-failure:
     if: ${{ always() && github.event_name == 'schedule' && (needs.build.result != 'success' || needs['publish-release'].result != 'success') }}
     needs:
       - build
       - publish-release
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
+      contents: read
       issues: write
     steps:
-      - name: Create or update failure issue
-        uses: actions/github-script@v9
-        env:
-          ISSUE_TITLE: Nightly build automation failing
-          ISSUE_MARKER: <!-- nightly-build-failure -->
-          FAILURE_LABELS: type(bug),area(ci),area(automation),area(nightly),status(needs-manual-review),priority(p2),origin(automated)
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          BUILD_RESULT: ${{ needs.build.result }}
-          PUBLISH_RESULT: ${{ needs['publish-release'].result }}
+      - uses: actions/checkout@v6
         with:
-          script: |
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
-            const title = process.env.ISSUE_TITLE;
-            const marker = process.env.ISSUE_MARKER;
-            const failureLabels = process.env.FAILURE_LABELS.split(",").filter(Boolean);
-            const runUrl = process.env.RUN_URL;
-            const buildResult = process.env.BUILD_RESULT;
-            const publishResult = process.env.PUBLISH_RESULT;
-            const timestamp = new Date().toISOString();
+          fetch-depth: 1
+          persist-credentials: false
 
-            const body = [
-              marker,
-              "Nightly build workflow failed on a scheduled run.",
-              "",
-              `Latest failed run: ${runUrl}`,
-              "",
-              "This is a rolling issue; new failures are added as comments."
-            ].join("\n");
-
-            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
-              owner,
-              repo,
-              state: "open",
-              per_page: 100
-            });
-
-            const existing = openIssues.find(
-              (issue) =>
-                !issue.pull_request &&
-                issue.title === title &&
-                issue.body &&
-                issue.body.includes(marker)
-            );
-
-            const commentBody = [
-              `Failure detected at ${timestamp}.`,
-              `Run: ${runUrl}`,
-              `build=${buildResult}, publish-release=${publishResult}`
-            ].join("\n");
-
-            if (existing) {
-              await github.rest.issues.createComment({
-                owner,
-                repo,
-                issue_number: existing.number,
-                body: commentBody
-              });
-              await github.rest.issues.addLabels({
-                owner,
-                repo,
-                issue_number: existing.number,
-                labels: failureLabels
-              });
-              core.info(`Updated existing issue #${existing.number}`);
-            } else {
-              const created = await github.rest.issues.create({
-                owner,
-                repo,
-                title,
-                body,
-                labels: failureLabels
-              });
-              core.info(`Created issue #${created.data.number}`);
-            }
+      - name: Create or update failure issue
+        uses: ./.github/actions/report-nightly-status
+        with:
+          mode: failure
+          issue-title: Nightly build automation failing
+          issue-marker: <!-- nightly-build-failure -->
+          workflow-label: Nightly build workflow
+          failure-summary: build=${{ needs.build.result }}, publish-release=${{ needs['publish-release'].result }}
 
   report-recovery:
     if: ${{ always() && github.event_name == 'schedule' && needs.build.result == 'success' && needs['publish-release'].result == 'success' }}
@@ -436,79 +360,20 @@ jobs:
       - build
       - publish-release
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
+      contents: read
       issues: write
     steps:
-      - name: Close failure issue after recovery
-        uses: actions/github-script@v9
-        env:
-          ISSUE_TITLE: Nightly build automation failing
-          ISSUE_MARKER: <!-- nightly-build-failure -->
-          RECOVERED_LABEL: status(recovered)
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      - uses: actions/checkout@v6
         with:
-          script: |
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
-            const title = process.env.ISSUE_TITLE;
-            const marker = process.env.ISSUE_MARKER;
-            const recoveredLabel = process.env.RECOVERED_LABEL;
-            const runUrl = process.env.RUN_URL;
-            const timestamp = new Date().toISOString();
+          fetch-depth: 1
+          persist-credentials: false
 
-            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
-              owner,
-              repo,
-              state: "open",
-              per_page: 100
-            });
-
-            const existing = openIssues.find(
-              (issue) =>
-                !issue.pull_request &&
-                issue.title === title &&
-                issue.body &&
-                issue.body.includes(marker)
-            );
-
-            if (!existing) {
-              core.info("No open rolling nightly failure issue to close.");
-              return;
-            }
-
-            await github.rest.issues.createComment({
-              owner,
-              repo,
-              issue_number: existing.number,
-              body: [
-                `Recovery detected at ${timestamp}.`,
-                `Successful run: ${runUrl}`,
-                "Closing this rolling failure issue."
-              ].join("\n")
-            });
-
-            await github.rest.issues.removeLabel({
-              owner,
-              repo,
-              issue_number: existing.number,
-              name: "status(needs-manual-review)"
-            }).catch((error) => {
-              if (error.status !== 404) {
-                throw error;
-              }
-            });
-
-            await github.rest.issues.addLabels({
-              owner,
-              repo,
-              issue_number: existing.number,
-              labels: [recoveredLabel]
-            });
-
-            await github.rest.issues.update({
-              owner,
-              repo,
-              issue_number: existing.number,
-              state: "closed"
-            });
-            core.info(`Closed issue #${existing.number}`);
+      - name: Close failure issue after recovery
+        uses: ./.github/actions/report-nightly-status
+        with:
+          mode: recovery
+          issue-title: Nightly build automation failing
+          issue-marker: <!-- nightly-build-failure -->
+          workflow-label: Nightly build workflow

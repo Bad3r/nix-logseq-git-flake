@@ -35,7 +35,7 @@ on:
         type: boolean
         default: true
       push_to_cachix:
-        description: "Push validation builds to Cachix"
+        description: "Push Linux validation build outputs to Cachix"
         type: boolean
         default: false
       keep_release:
@@ -47,7 +47,7 @@ on:
         type: boolean
         default: true
       validate:
-        description: "Flake validation (auto = all archs green and repo is logseq/logseq)"
+        description: "Flake validation (auto = validate each built platform from logseq/logseq)"
         type: choice
         default: auto
         options:
@@ -69,7 +69,16 @@ jobs:
       repo: ${{ steps.target.outputs.repo }}
       ref: ${{ steps.target.outputs.ref }}
       pr_number: ${{ steps.target.outputs.pr_number }}
+      revision: ${{ steps.target.outputs.revision }}
+      build_date: ${{ steps.target.outputs.build_date }}
+      tag_prefix: ${{ steps.target.outputs.tag_prefix }}
+      tag: ${{ steps.target.outputs.tag }}
+      canonical: ${{ steps.target.outputs.canonical }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
       - name: Resolve build target
         id: target
         env:
@@ -77,58 +86,91 @@ jobs:
           PR_URL: ${{ inputs.pr }}
           IN_REPO: ${{ inputs.logseq_repo }}
           IN_REF: ${{ inputs.logseq_ref }}
+          RUN_ID: ${{ github.run_id }}
+          SEL_X64: ${{ inputs.build_x86_64_linux }}
+          SEL_ARM: ${{ inputs.build_aarch64_linux }}
+          SEL_DARWIN: ${{ inputs.build_aarch64_darwin }}
         run: |
           set -euo pipefail
-          if [ -z "$PR_URL" ]; then
-            if [[ ! "$IN_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
-              echo "logseq_repo must be OWNER/REPO, got: $IN_REPO" >&2
-              exit 1
-            fi
-            safe_ref="$(printf '%s' "$IN_REF" | tr -d '\r\n')"
-            if [ -z "$safe_ref" ]; then
-              echo "logseq_ref must not be empty" >&2
-              exit 1
-            fi
-            { echo "repo=${IN_REPO}"; echo "ref=${safe_ref}"; echo "pr_number="; } >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          re='^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/([0-9]+)$'
-          if [[ ! "$PR_URL" =~ $re ]]; then
-            echo "Malformed PR URL: $PR_URL (expected https://github.com/OWNER/REPO/pull/N)" >&2
+          if [ "$SEL_X64" != true ] && [ "$SEL_ARM" != true ] && [ "$SEL_DARWIN" != true ]; then
+            echo "At least one build system must be selected" >&2
             exit 1
           fi
-          owner="${BASH_REMATCH[1]}"; repo="${BASH_REMATCH[2]}"; number="${BASH_REMATCH[3]}"
-          # Capture first: a failed API call (404, rate limit) must abort loudly.
-          pr_json="$(gh api "repos/${owner}/${repo}/pulls/${number}")"
-          state="$(jq -r '.state' <<<"$pr_json")"
-          head_sha="$(jq -r '.head.sha' <<<"$pr_json")"
-          [ "$state" = "open" ] || echo "::warning::PR #${number} state is '${state}'; building its head anyway."
-          [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]] || { echo "No head SHA for ${owner}/${repo}#${number}" >&2; exit 1; }
+          number=""
+          if [ -z "$PR_URL" ]; then
+            repo="$IN_REPO"
+            ref="$IN_REF"
+            if [[ -z "$ref" || "$ref" == *$'\r'* || "$ref" == *$'\n'* ]]; then
+              echo "logseq_ref must be a nonempty single line" >&2
+              exit 1
+            fi
+            rev="$(bash .github/scripts/resolve-logseq-ref.sh "$repo" "$ref")"
+          else
+            re='^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/([0-9]+)$'
+            if [[ ! "$PR_URL" =~ $re ]]; then
+              echo "Malformed PR URL: $PR_URL (expected https://github.com/OWNER/REPO/pull/N)" >&2
+              exit 1
+            fi
+            repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+            number="${BASH_REMATCH[3]}"
+            ref="refs/pull/${number}/head"
+            pr_json="$(gh api "repos/${repo}/pulls/${number}")"
+            state="$(jq -r '.state' <<<"$pr_json")"
+            rev="$(jq -r '.head.sha' <<<"$pr_json")"
+            [ "$state" = "open" ] || echo "::warning::PR #${number} state is '${state}'; building its head anyway."
+            [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo "No head SHA for ${repo}#${number}" >&2; exit 1; }
+          fi
+          build_date="$(date -u +%Y%m%d)"
+          tag_prefix=test-
+          [ -z "$number" ] || tag_prefix="test-pr${number}-"
+          canonical=false
+          [ "$repo" != logseq/logseq ] || canonical=true
           {
-            echo "repo=${owner}/${repo}"
-            # refs/pull/N/head is served by the BASE repo even for fork-head PRs.
-            echo "ref=refs/pull/${number}/head"
+            echo "repo=${repo}"
+            echo "ref=${ref}"
             echo "pr_number=${number}"
+            echo "revision=${rev}"
+            echo "build_date=${build_date}"
+            echo "tag_prefix=${tag_prefix}"
+            echo "tag=${tag_prefix}${build_date}-${RUN_ID}"
+            echo "canonical=${canonical}"
           } >>"$GITHUB_OUTPUT"
 
-  build:
+  build-linux:
     needs: resolve-target
-    # A dispatch from the default branch must not let PR code write release caches.
+    if: inputs.build_x86_64_linux || inputs.build_aarch64_linux
     cache-mode: read
     uses: ./.github/workflows/build-desktop.yml
     with:
       logseq_repo: ${{ needs.resolve-target.outputs.repo }}
-      logseq_ref: ${{ needs.resolve-target.outputs.ref }}
+      logseq_ref: ${{ needs.resolve-target.outputs.revision }}
+      build_date: ${{ needs.resolve-target.outputs.build_date }}
       build_x86_64_linux: ${{ inputs.build_x86_64_linux }}
       build_aarch64_linux: ${{ inputs.build_aarch64_linux }}
-      build_aarch64_darwin: ${{ inputs.build_aarch64_darwin }}
-      # pr-build tests the PR's pristine code; local patches are pinned to the nightly rev
+      build_aarch64_darwin: false
+      apply_patches: false
+
+  build-darwin:
+    needs: resolve-target
+    if: inputs.build_aarch64_darwin
+    cache-mode: read
+    uses: ./.github/workflows/build-desktop.yml
+    with:
+      logseq_repo: ${{ needs.resolve-target.outputs.repo }}
+      logseq_ref: ${{ needs.resolve-target.outputs.revision }}
+      build_date: ${{ needs.resolve-target.outputs.build_date }}
+      build_x86_64_linux: false
+      build_aarch64_linux: false
+      build_aarch64_darwin: true
+      emit_metadata: ${{ !inputs.build_x86_64_linux && !inputs.build_aarch64_linux }}
+      darwin_pr_tag: ${{ inputs.validate == 'auto' && needs.resolve-target.outputs.canonical == 'true' && needs.resolve-target.outputs.tag || '' }}
       apply_patches: false
 
   publish:
     needs:
       - resolve-target
-      - build
+      - build-linux
+      - build-darwin
     if: ${{ !cancelled() && needs.resolve-target.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -140,8 +182,6 @@ jobs:
       assets_json: ${{ steps.metadata.outputs.assets-json }}
       version: ${{ steps.metadata.outputs.version }}
       revision: ${{ steps.metadata.outputs.revision }}
-      validate_ran: ${{ steps.gate.outputs.run }}
-      validate_skip_reason: ${{ steps.gate.outputs.skip_reason }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -150,7 +190,9 @@ jobs:
       - name: Download packaged builds
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh run download "${{ github.run_id }}" --repo "${{ github.repository }}" --dir builds
+        run: |
+          gh run download "${{ github.run_id }}" --repo "${{ github.repository }}" --dir builds \
+            --pattern build-metadata --pattern linux-build-x64 --pattern linux-build-arm64 --pattern darwin-build-arm64
 
       - name: Compute present systems
         id: present
@@ -184,15 +226,22 @@ jobs:
         uses: ./.github/actions/resolve-build-metadata
         with:
           systems: ${{ steps.present.outputs.present }}
-          tag-prefix: ${{ needs.resolve-target.outputs.pr_number != '' && format('test-pr{0}-', needs.resolve-target.outputs.pr_number) || 'test-' }}
+          tag-prefix: ${{ needs.resolve-target.outputs.tag_prefix }}
 
       - name: Compute release title
+        id: title
         env:
           PR_NUMBER: ${{ needs.resolve-target.outputs.pr_number }}
           SOURCE_REPO: ${{ needs.resolve-target.outputs.repo }}
           SOURCE_REF: ${{ needs.resolve-target.outputs.ref }}
+          EXPECTED_REV: ${{ needs.resolve-target.outputs.revision }}
+          EXPECTED_TAG: ${{ needs.resolve-target.outputs.tag }}
         run: |
           set -euo pipefail
+          if [ "$LOGSEQ_REV" != "$EXPECTED_REV" ] || [ "$NIGHTLY_TAG" != "$EXPECTED_TAG" ]; then
+            echo "Build metadata does not match the resolved revision and test release tag" >&2
+            exit 1
+          fi
           rev7="${BUILD_REVISION:0:7}"
           if [ -n "$PR_NUMBER" ]; then
             title="test build ${SOURCE_REPO}#${PR_NUMBER} (${rev7})"
@@ -211,102 +260,8 @@ jobs:
         with:
           title: ${{ env.RELEASE_TITLE }}
 
-      - name: Evaluate validation gate
-        id: gate
-        env:
-          VALIDATE_INPUT: ${{ inputs.validate }}
-          BUILD_RESULT: ${{ needs.build.result }}
-          SEL_X64: ${{ inputs.build_x86_64_linux }}
-          SEL_ARM: ${{ inputs.build_aarch64_linux }}
-          SEL_DARWIN: ${{ inputs.build_aarch64_darwin }}
-          SOURCE_REPO: ${{ needs.resolve-target.outputs.repo }}
-        run: |
-          set -euo pipefail
-          run=false
-          skip_reason=""
-          if [ "$VALIDATE_INPUT" = "skip" ]; then
-            skip_reason="validate=skip"
-          elif [ "$BUILD_RESULT" != "success" ]; then
-            skip_reason="build result is ${BUILD_RESULT}"
-          elif [ "$SEL_X64" != "true" ] || [ "$SEL_ARM" != "true" ] || [ "$SEL_DARWIN" != "true" ]; then
-            skip_reason="not all arch legs selected"
-          elif [ "$SOURCE_REPO" != "logseq/logseq" ]; then
-            skip_reason="source repo is ${SOURCE_REPO}, not logseq/logseq"
-          else
-            run=true
-          fi
-          if [ "$run" = "true" ]; then
-            echo "Validation will run."
-          else
-            echo "Skipping validation: ${skip_reason}"
-          fi
-          echo "run=${run}" >>"$GITHUB_OUTPUT"
-          echo "skip_reason=${skip_reason}" >>"$GITHUB_OUTPUT"
-
-      - name: Install Nix
-        if: steps.gate.outputs.run == 'true'
-        uses: cachix/install-nix-action@v31
-        with:
-          extra_nix_config: |
-            accept-flake-config = true
-            fallback = true
-
-      - name: Setup Cachix
-        if: steps.gate.outputs.run == 'true'
-        uses: cachix/cachix-action@v17
-        with:
-          name: nix-logseq-git-flake
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          installCommand: bash "$GITHUB_WORKSPACE/scripts/install-cachix.sh"
-          skipPush: ${{ !inputs.push_to_cachix }}
-
-      - name: Regenerate manifest and CLI hashes
-        if: steps.gate.outputs.run == 'true'
-        run: bash scripts/update-nightly.sh
-
-      - name: Format repository
-        if: steps.gate.outputs.run == 'true'
-        run: nix fmt
-
-      - name: Validate flake against test release
-        if: steps.gate.outputs.run == 'true'
-        run: nix flake check --accept-flake-config
-
-      # update-nightly.sh (above) already realized these FODs, so a plain
-      # `nix build` rebuilds nothing and the Cachix post-build-hook never
-      # uploads them. Push the resolved paths explicitly. Gated on
-      # push_to_cachix, so CACHIX_AUTH_TOKEN is present.
-      - name: Push CLI fixed-output derivations to Cachix
-        if: ${{ steps.gate.outputs.run == 'true' && inputs.push_to_cachix }}
-        run: |
-          set -euo pipefail
-          nix build --accept-flake-config --print-build-logs --no-link \
-            --print-out-paths \
-            .#logseq-cli.cliCljDeps \
-            .#logseq-cli.cliPnpmDeps \
-            | cachix push nix-logseq-git-flake
-
-      - name: Capture regenerated manifest
-        if: steps.gate.outputs.run == 'true'
-        run: |
-          set -euo pipefail
-          mkdir -p pr-build-out
-          cp data/logseq-nightly.json pr-build-out/logseq-nightly.json
-          git --no-pager diff -- data/logseq-nightly.json >pr-build-out/logseq-nightly.json.diff || true
-          # cliOpamDefsRev in the manifest vouches for this solve; ship them together.
-          cp modules/_packages/logseq-cli/opam-defs.json pr-build-out/opam-defs.json
-          git --no-pager diff -- modules/_packages/logseq-cli/opam-defs.json >pr-build-out/opam-defs.json.diff || true
-
-      - name: Upload regenerated manifest
-        if: steps.gate.outputs.run == 'true'
-        uses: actions/upload-artifact@v6
-        with:
-          name: pr-build-manifest
-          path: pr-build-out/*
-          if-no-files-found: error
-
       - name: Delete prerelease if keep_release is false
-        if: ${{ always() && !inputs.keep_release }}
+        if: ${{ always() && !inputs.keep_release && steps.title.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -315,11 +270,123 @@ jobs:
             gh release delete "$RELEASE_TAG" --cleanup-tag -y || true
           fi
 
+  validate-linux:
+    needs:
+      - resolve-target
+      - build-linux
+    if: >-
+      inputs.validate == 'auto' &&
+      needs.resolve-target.outputs.canonical == 'true' &&
+      inputs.build_x86_64_linux &&
+      inputs.build_aarch64_linux &&
+      needs.build-linux.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      validation: ${{ steps.flake-check.outcome }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Download Linux build artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh run download "${{ github.run_id }}" --repo "${{ github.repository }}" --dir builds \
+            --pattern build-metadata --pattern linux-build-x64 --pattern linux-build-arm64
+
+      - name: Resolve Linux build metadata
+        uses: ./.github/actions/resolve-build-metadata
+        with:
+          systems: x86_64-linux,aarch64-linux
+          tag-prefix: ${{ needs.resolve-target.outputs.tag_prefix }}
+
+      - name: Check Linux build metadata
+        env:
+          EXPECTED_REV: ${{ needs.resolve-target.outputs.revision }}
+          EXPECTED_TAG: ${{ needs.resolve-target.outputs.tag }}
+        run: |
+          if [ "$LOGSEQ_REV" != "$EXPECTED_REV" ] || [ "$NIGHTLY_TAG" != "$EXPECTED_TAG" ]; then
+            echo "Build metadata does not match the resolved revision and test release tag" >&2
+            exit 1
+          fi
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            accept-flake-config = true
+            fallback = true
+
+      - name: Setup Cachix
+        uses: cachix/cachix-action@v17
+        with:
+          name: nix-logseq-git-flake
+          installCommand: bash "$GITHUB_WORKSPACE/scripts/install-cachix.sh"
+          skipPush: true
+
+      - name: Seed both desktop archives
+        run: |
+          set -euo pipefail
+          bash .github/scripts/seed-desktop.sh "$X64_TARBALL" "$ASSET_SHA256_X86_64"
+          bash .github/scripts/seed-desktop.sh "$ARM64_TARBALL" "$ASSET_SHA256_AARCH64"
+
+      - name: Regenerate Linux manifest and CLI hashes
+        run: bash scripts/update-nightly.sh --pr-linux
+
+      - name: Format generated data
+        run: nix fmt -- data/logseq-nightly.json modules/_packages/logseq-cli/opam-defs.json
+
+      - name: Validate flake against Linux candidate
+        id: flake-check
+        run: nix flake check --accept-flake-config
+
+      - name: Resolve Linux cache paths
+        if: inputs.push_to_cachix
+        run: |
+          nix build --accept-flake-config --print-build-logs --no-link --print-out-paths \
+            .#logseq \
+            .#logseq-cli \
+            .#logseq-cli.opamClosure \
+            .#logseq-cli.src \
+            .#logseq-cli.cliCljDeps \
+            .#logseq-cli.cliPnpmDeps \
+            .#logseq-cli.cliBundlePnpmDeps >"$RUNNER_TEMP/linux-cache-paths"
+
+      - name: Push Linux validation outputs to Cachix
+        if: inputs.push_to_cachix
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: cachix push nix-logseq-git-flake <"$RUNNER_TEMP/linux-cache-paths"
+
+      - name: Capture regenerated manifest
+        run: |
+          set -euo pipefail
+          mkdir -p pr-build-out
+          cp data/logseq-nightly.json pr-build-out/logseq-nightly.json
+          git --no-pager diff -- data/logseq-nightly.json >pr-build-out/logseq-nightly.json.diff
+          # cliOpamDefsRev in the manifest vouches for this solve; ship them together.
+          cp modules/_packages/logseq-cli/opam-defs.json pr-build-out/opam-defs.json
+          git --no-pager diff -- modules/_packages/logseq-cli/opam-defs.json >pr-build-out/opam-defs.json.diff
+
+      - name: Upload regenerated manifest
+        uses: actions/upload-artifact@v6
+        with:
+          name: pr-build-manifest
+          path: pr-build-out/*
+          if-no-files-found: error
+
   comment:
     needs:
       - resolve-target
-      - build
+      - build-linux
+      - build-darwin
       - publish
+      - validate-linux
     if: ${{ !cancelled() && inputs.post_comment && needs.resolve-target.outputs.pr_number != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -349,8 +416,12 @@ jobs:
           ASSETS_JSON: ${{ needs.publish.outputs.assets_json }}
           RELEASE_URL: ${{ needs.publish.outputs.release_url }}
           KEEP_RELEASE: ${{ inputs.keep_release }}
-          VALIDATE_RAN: ${{ needs.publish.outputs.validate_ran }}
-          VALIDATE_SKIP_REASON: ${{ needs.publish.outputs.validate_skip_reason }}
+          VALIDATE_MODE: ${{ inputs.validate }}
+          CANONICAL_REPO: ${{ needs.resolve-target.outputs.canonical }}
+          LINUX_BUILD_RESULT: ${{ needs.build-linux.result }}
+          LINUX_VALIDATION_RESULT: ${{ needs.validate-linux.outputs.validation }}
+          DARWIN_BUILD_RESULT: ${{ needs.build-darwin.result }}
+          DARWIN_VALIDATION_RESULT: ${{ needs.build-darwin.outputs.darwin_validation }}
           VERSION: ${{ needs.publish.outputs.version }}
           REVISION: ${{ needs.publish.outputs.revision }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

@@ -1,6 +1,6 @@
 name: Build Desktop (reusable)
 
-# Reusable build pipeline shared by nightly.yml (real release) and
+# Reusable build pipeline shared by the Linux and Mac nightlies and
 # test-build.yml (isolated test release). Compiles upstream Logseq and packages
 # the per-system desktop tarballs + metadata as artifacts. Callers consume the
 # artifacts (meta.txt, hash-*.txt, tarballs, release-notes.md) via gh run download.
@@ -37,11 +37,32 @@ on:
         required: false
         type: boolean
         default: true
+      darwin_nightly:
+        description: "Build the pinned nightly and compare release notes with the previous Mac build"
+        required: false
+        type: boolean
+        default: false
       apply_patches:
         description: "Apply patches/logseq-*.patch to the cloned source (rev-pinned fixes for the nightly rev)"
         required: false
         type: boolean
         default: true
+      emit_metadata:
+        description: "Upload the shared release metadata artifact"
+        type: boolean
+        default: true
+      build_date:
+        description: "Override the UTC build date (YYYYMMDD)"
+        type: string
+        default: ""
+      darwin_pr_tag:
+        description: "Test release tag for native validation of an unpatched canonical Mac build"
+        type: string
+        default: ""
+    outputs:
+      darwin_validation:
+        description: "Outcome of the native Mac checks for a Mac-only build"
+        value: ${{ jobs.build.outputs.darwin_validation }}
 
 permissions:
   contents: read
@@ -53,6 +74,7 @@ jobs:
     outputs:
       rev: ${{ steps.resolve.outputs.rev }}
       repo: ${{ steps.resolve.outputs.repo }}
+      build_date: ${{ steps.resolve.outputs.build_date }}
       matrix: ${{ steps.matrix.outputs.matrix }}
       node_version: ${{ steps.toolchain.outputs.node_version }}
       pnpm_version: ${{ steps.toolchain.outputs.pnpm_version }}
@@ -89,7 +111,9 @@ jobs:
         id: resolve
         env:
           LOGSEQ_REPO: ${{ inputs.logseq_repo }}
+          DARWIN_NIGHTLY: ${{ inputs.darwin_nightly }}
           LOGSEQ_REF: ${{ inputs.logseq_ref != '' && inputs.logseq_ref || inputs.logseq_branch }}
+          BUILD_DATE: ${{ inputs.build_date }}
         run: |
           set -euo pipefail
           # Reject anything that could turn into an arbitrary clone URL.
@@ -97,19 +121,10 @@ jobs:
             echo "logseq_repo must be OWNER/REPO, got: $LOGSEQ_REPO" >&2
             exit 1
           fi
-          if [[ "$LOGSEQ_REF" =~ ^[0-9a-f]{40}$ ]]; then
-            rev="$LOGSEQ_REF"
+          if [ "$DARWIN_NIGHTLY" = true ]; then
+            rev="$(jq -er '.logseqRev' data/logseq-nightly.json)"
           else
-            remote="https://github.com/${LOGSEQ_REPO}.git"
-            rev=""
-            # Order matters: branch wins over tag; X^{} peels annotated tags to
-            # the commit; the literal pattern covers refs/pull/N/head.
-            # A ref absent as a branch falls through to tags, then the literal
-            # (so a mistyped branch name that matches a tag resolves to the tag).
-            for pattern in "refs/heads/${LOGSEQ_REF}" "refs/tags/${LOGSEQ_REF}^{}" "refs/tags/${LOGSEQ_REF}" "$LOGSEQ_REF"; do
-              rev="$(git ls-remote "$remote" "$pattern" | head -1 | cut -f1)"
-              if [ -n "$rev" ]; then break; fi
-            done
+            rev="$(bash .github/scripts/resolve-logseq-ref.sh "$LOGSEQ_REPO" "$LOGSEQ_REF")"
           fi
           if [[ ! "$rev" =~ ^[0-9a-f]{40}$ ]]; then
             echo "Could not resolve '${LOGSEQ_REF}' on ${LOGSEQ_REPO}" >&2
@@ -117,6 +132,13 @@ jobs:
           fi
           echo "rev=${rev}" >>"$GITHUB_OUTPUT"
           echo "repo=${LOGSEQ_REPO}" >>"$GITHUB_OUTPUT"
+          build_date="${BUILD_DATE:-$(date -u +%Y%m%d)}"
+          if [[ ! "$build_date" =~ ^[0-9]{8}$ ]] ||
+             ! date -ud "${build_date:0:4}-${build_date:4:2}-${build_date:6:2}" >/dev/null 2>&1; then
+            echo "build_date must be a valid UTC date in YYYYMMDD form" >&2
+            exit 1
+          fi
+          echo "build_date=${build_date}" >>"$GITHUB_OUTPUT"
 
       - name: Select build matrix
         id: matrix
@@ -159,10 +181,13 @@ jobs:
 
   build:
     needs: resolve-revision
+    outputs:
+      darwin_validation: ${{ steps.mac-validation.outcome }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.resolve-revision.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v6
         with:
@@ -221,18 +246,21 @@ jobs:
         with:
           version: ${{ needs.resolve-revision.outputs.pnpm_version }}
 
-      - name: Get pnpm store directory path
-        id: pnpm-store-dir-path
-        run: echo "dir=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      # A relative cache path restores on both hosts despite different home
+      # directories. Do not export native postinstall output to another OS.
+      - name: Configure portable pnpm store
+        run: |
+          pnpm config set store-dir "$GITHUB_WORKSPACE/.desktop-cache/pnpm"
+          pnpm config set side-effects-cache false
 
-      - name: Cache pnpm store directory
-        id: pnpm-cache
+      - name: Cache pnpm downloads
         uses: actions/cache@v5
         with:
-          path: ${{ steps.pnpm-store-dir-path.outputs.dir }}
-          key: desktop-v2-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('**/pnpm-lock.yaml') }}
+          path: .desktop-cache/pnpm
+          key: desktop-v3-pnpm-${{ needs.resolve-revision.outputs.pnpm_version }}-${{ hashFiles('logseq-src/**/pnpm-lock.yaml') }}-${{ runner.os }}-${{ runner.arch }}
           restore-keys: |
-            desktop-v2-${{ runner.os }}-${{ runner.arch }}-pnpm-
+            desktop-v3-pnpm-${{ needs.resolve-revision.outputs.pnpm_version }}-${{ hashFiles('logseq-src/**/pnpm-lock.yaml') }}-
+            desktop-v3-pnpm-${{ needs.resolve-revision.outputs.pnpm_version }}-
 
       - name: Cache Electron downloads
         uses: actions/cache@v5
@@ -252,13 +280,34 @@ jobs:
           distribution: "zulu"
           java-version: ${{ needs.resolve-revision.outputs.java_version }}
 
-      - name: Cache Clojure deps
+      # Git worktrees can refer to absolute paths. Share only the bare repos.
+      - name: Cache Maven downloads and Clojure Git sources
         uses: actions/cache@v5
         with:
           path: |
-            ~/.m2/repository
-            ~/.gitlibs
-          key: desktop-v2-${{ runner.os }}-${{ runner.arch }}-clojure-${{ hashFiles('logseq-src/**/deps.edn') }}
+            .desktop-cache/maven
+            .desktop-cache/gitlibs
+          key: desktop-v3-clojure-${{ hashFiles('logseq-src/**/deps.edn') }}
+          restore-keys: |
+            desktop-v3-clojure-
+
+      - name: Connect Clojure dependency caches
+        run: |
+          set -euo pipefail
+          connect_cache() {
+            local cache="$GITHUB_WORKSPACE/.desktop-cache/$1" target="$2"
+            mkdir -p "$cache" "$(dirname "$target")"
+            if [ -L "$target" ]; then
+              rm -f "$target"
+            elif [ -d "$target" ]; then
+              rsync -a --ignore-existing "$target/" "$cache/"
+              rm -rf "$RUNNER_TEMP/preinstalled-$1"
+              mv "$target" "$RUNNER_TEMP/preinstalled-$1"
+            fi
+            ln -s "$cache" "$target"
+          }
+          connect_cache maven "$HOME/.m2/repository"
+          connect_cache gitlibs "$HOME/.gitlibs/_repos"
 
       - name: Setup Clojure CLI
         uses: DeLaGuardo/setup-clojure@13
@@ -634,19 +683,104 @@ jobs:
           hash=$(nix hash path --type sha256 --sri "$src_dir")
           printf '%s\n' "$hash" >"$hash_file"
 
+      - name: Upload Mac PR build artifacts
+        id: mac-pr-upload
+        if: ${{ matrix.os == 'darwin' && inputs.darwin_pr_tag != '' && needs.resolve-revision.outputs.repo == 'logseq/logseq' && !inputs.apply_patches && !inputs.darwin_nightly }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: darwin-build-arm64
+          path: logseq-src/static/out/*
+          if-no-files-found: error
+
+      - name: Prepare Mac candidate
+        id: mac-candidate
+        if: ${{ matrix.os == 'darwin' && (inputs.darwin_nightly || (inputs.darwin_pr_tag != '' && needs.resolve-revision.outputs.repo == 'logseq/logseq' && !inputs.apply_patches)) }}
+        env:
+          LOGSEQ_REV: ${{ needs.resolve-revision.outputs.rev }}
+          LOGSEQ_VERSION: ${{ steps.version.outputs.value }}
+          BUILD_DATE: ${{ needs.resolve-revision.outputs.build_date }}
+          DARWIN_NIGHTLY: ${{ inputs.darwin_nightly }}
+          DARWIN_PR_TAG: ${{ inputs.darwin_pr_tag }}
+        run: |
+          set -euo pipefail
+          out=logseq-src/static/out
+          archive="logseq-darwin-arm64-${LOGSEQ_VERSION}.tar.gz"
+          test -f "$out/$archive"
+          test "$(cat "$out/VERSION")" = "$LOGSEQ_VERSION"
+          if [ "$DARWIN_NIGHTLY" = true ]; then
+            NIGHTLY_TAG="nightly-macos-${BUILD_DATE}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          else
+            NIGHTLY_TAG="$DARWIN_PR_TAG"
+            [[ "$NIGHTLY_TAG" =~ ^[A-Za-z0-9._-]+$ ]]
+          fi
+          PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          ASSET_URL_AARCH64_DARWIN="https://github.com/${GITHUB_REPOSITORY}/releases/download/${NIGHTLY_TAG}/${archive//+/%2B}"
+          ASSET_SHA256_AARCH64_DARWIN="$(cat "$out/hash-darwin-arm64.txt")"
+          export NIGHTLY_TAG PUBLISHED_AT ASSET_URL_AARCH64_DARWIN ASSET_SHA256_AARCH64_DARWIN
+          if [ "$DARWIN_NIGHTLY" = true ]; then
+            bash scripts/update-darwin.sh
+            archive_digest="$(shasum -a 256 "$out/$archive" | cut -d ' ' -f 1)"
+            {
+              echo "published_at=$PUBLISHED_AT"
+              echo "archive_digest=$archive_digest"
+            } >>"$GITHUB_OUTPUT"
+          else
+            bash scripts/update-nightly.sh --pr-darwin
+          fi
+          git add data/darwin
+          git diff --exit-code
+          git diff --cached --exit-code -- . ':!data/darwin'
+          bash .github/scripts/seed-desktop.sh "$out/$archive" "$ASSET_SHA256_AARCH64_DARWIN"
+
+      - name: Upload Mac PR manifest and opam definitions
+        if: ${{ steps.mac-candidate.outcome == 'success' && !inputs.darwin_nightly }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: pr-build-manifest-darwin
+          path: |
+            data/darwin/logseq-nightly.json
+            data/darwin/opam-defs.json
+            data/darwin/patches/logseq-*.patch
+          if-no-files-found: error
+
+      - name: Validate Mac desktop and CLI together
+        id: mac-validation
+        if: ${{ steps.mac-candidate.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          nix build --no-link --no-update-lock-file --print-build-logs \
+            .#checks.aarch64-darwin.logseq \
+            .#checks.aarch64-darwin.logseq-runtime-assets \
+            .#checks.aarch64-darwin.logseq-cli-help \
+            .#checks.aarch64-darwin.logseq-desktop-revision
+          git diff --exit-code
+          git diff --cached --exit-code -- . ':!data/darwin'
+
+      - name: Record validated Mac candidate
+        if: ${{ steps.mac-validation.outcome == 'success' && inputs.darwin_nightly }}
+        env:
+          PUBLISHED_AT: ${{ steps.mac-candidate.outputs.published_at }}
+          ARCHIVE_DIGEST: ${{ steps.mac-candidate.outputs.archive_digest }}
+        run: |
+          set -euo pipefail
+          tree="$(git write-tree --prefix=data/darwin/)"
+          jq -cn --arg tree "$tree" --arg publishedAt "$PUBLISHED_AT" \
+            --arg archiveSha256 "$ARCHIVE_DIGEST" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            '{ $tree, $publishedAt, $archiveSha256, $attempt }' \
+            >logseq-src/static/out/validated-candidate.json
+
       - name: Upload build artifacts
+        if: ${{ steps.mac-pr-upload.outcome == 'skipped' }}
         uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.os }}-build-${{ matrix.arch }}
           path: logseq-src/static/out/*
           if-no-files-found: error
 
-  # metadata is a separate job so deselecting any arch leg (including x64)
-  # cannot drop meta.txt or release-notes.md. Version and datestring are
-  # recomputed here, so they can skew from per-leg tarball filenames across a
-  # UTC midnight boundary; accepted because release URLs derive from actual
-  # tarball basenames.
+  # Keep metadata independent of the selected build legs. Use the archive's
+  # VERSION for the packaged version because a build can cross UTC midnight.
   metadata:
+    if: ${{ inputs.emit_metadata }}
     needs: resolve-revision
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -675,6 +809,7 @@ jobs:
       - name: Write build metadata
         env:
           LOGSEQ_REV: ${{ needs.resolve-revision.outputs.rev }}
+          BUILD_DATE: ${{ needs.resolve-revision.outputs.build_date }}
         run: |
           set -euo pipefail
           mkdir -p out
@@ -683,15 +818,16 @@ jobs:
           {
             echo "version=${version}"
             echo "revision=${LOGSEQ_REV}"
-            echo "datestring=$(date -u +%Y%m%d)"
+            echo "datestring=${BUILD_DATE}"
           } >out/meta.txt
 
       - name: Render release notes
         working-directory: logseq-src
         env:
           LOGSEQ_REV: ${{ needs.resolve-revision.outputs.rev }}
+          LOGSEQ_FETCH_REF: ${{ needs.resolve-revision.outputs.rev }}
           UPSTREAM_REPO_URL: https://github.com/${{ needs.resolve-revision.outputs.repo }}
-          MANIFEST_PATH: ${{ github.workspace }}/data/logseq-nightly.json
+          MANIFEST_PATH: ${{ github.workspace }}/data/${{ inputs.darwin_nightly && 'darwin/' || '' }}logseq-nightly.json
           OUTPUT_PATH: ${{ github.workspace }}/out/release-notes.md
         run: bash "${GITHUB_WORKSPACE}/scripts/render-nightly-release-notes.sh"
 

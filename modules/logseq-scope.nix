@@ -10,9 +10,8 @@
     {
       _module.args.logseqNightly = import ./_packages/logseq-nightly.nix {
         inherit lib pkgs system;
-        manifestPath = ../data/logseq-nightly.json;
         opamNix = inputs.opam-nix;
-        opamDefsSystems = config.systems;
+        opamDefsSystems = lib.filter (s: lib.hasSuffix "-linux" s) config.systems;
       };
     };
 }

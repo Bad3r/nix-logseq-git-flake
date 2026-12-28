@@ -1,0 +1,218 @@
+name: macOS Nightly
+
+on:
+  schedule:
+    # Randomly selected off-hour slot, outside the main US and European workday.
+    - cron: "35 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    concurrency:
+      group: nightly-macos
+      cancel-in-progress: false
+    uses: ./.github/workflows/build-desktop.yml
+    with:
+      darwin_nightly: true
+      build_x86_64_linux: false
+      build_aarch64_linux: false
+      build_aarch64_darwin: true
+
+  publish:
+    needs: build
+    outputs:
+      revision: ${{ steps.push.outputs.revision }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download Mac archive and metadata
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir builds
+
+      - name: Read validated build attempt
+        id: candidate
+        run: |
+          set -euo pipefail
+          proof=builds/darwin-build-arm64/validated-candidate.json
+          attempt="$(jq -er '.attempt | select(type == "string" and test("^[1-9][0-9]*$"))' "$proof")"
+          echo "attempt=$attempt" >>"$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/resolve-build-metadata
+        with:
+          systems: aarch64-darwin
+          tag-prefix: nightly-macos-
+          tag-suffix: "-${{ github.run_id }}-${{ steps.candidate.outputs.attempt }}"
+
+      - name: Verify and commit the validated Mac snapshot
+        run: |
+          set -euo pipefail
+          proof=builds/darwin-build-arm64/validated-candidate.json
+          LOGSEQ_VERSION="$(cat builds/darwin-build-arm64/VERSION)"
+          [[ "$LOGSEQ_VERSION" =~ ^[A-Za-z0-9._+-]+$ ]]
+          test "${DARWIN_ARM64_TARBALL##*/}" = "logseq-darwin-arm64-${LOGSEQ_VERSION}.tar.gz"
+          PUBLISHED_AT="$(jq -er '.publishedAt | select(type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))' "$proof")"
+          archive_digest="$(sha256sum "$DARWIN_ARM64_TARBALL" | cut -d ' ' -f 1)"
+          if ! jq -e --arg digest "$archive_digest" '.archiveSha256 == $digest' "$proof" >/dev/null; then
+            echo "Mac archive bytes differ from the validated candidate" >&2
+            exit 1
+          fi
+          export LOGSEQ_VERSION PUBLISHED_AT
+          bash scripts/update-darwin.sh
+          git add data/darwin
+          tree="$(git write-tree --prefix=data/darwin/)"
+          if ! jq -e --arg tree "$tree" '.tree == $tree' "$proof" >/dev/null; then
+            echo "Mac snapshot differs from the validated candidate" >&2
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: bump macOS nightly to ${NIGHTLY_TAG}" \
+            -m "Pin the desktop and CLI to ${LOGSEQ_REV}." \
+            -m "Validation: native macOS desktop, runtime assets, CLI help and revision checks."
+          echo "ARCHIVE_SHA256=$archive_digest" >>"$GITHUB_ENV"
+
+      - name: Check main did not drift before publishing release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/push-nightly.sh --check darwin
+
+      - name: Publish separate Mac release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          api_error="$(mktemp)"
+          trap 'rm -f "$api_error"' EXIT
+          if release="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" 2>"$api_error")"; then
+            if ! jq -e --arg name "${DARWIN_ARM64_TARBALL##*/}" --arg digest "sha256:${ARCHIVE_SHA256}" '
+              .draft == false and any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)
+            ' <<<"$release" >/dev/null; then
+              echo "Existing Mac release lacks the validated archive" >&2
+              exit 1
+            fi
+            echo "Existing Mac release contains the validated archive"
+          elif grep -Fq '(HTTP 404)' "$api_error"; then
+            gh release create "$RELEASE_TAG" "$DARWIN_ARM64_TARBALL" \
+              --title "Logseq macOS nightly ${LOGSEQ_REV:0:7}" \
+              --notes-file "$RELEASE_NOTES" --target "$GITHUB_SHA" --latest=false
+          else
+            cat "$api_error" >&2
+            exit 1
+          fi
+
+      - name: Push Mac update
+        id: push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/push-nightly.sh darwin
+          revision="$(git rev-parse HEAD)"
+          echo "revision=$revision" >>"$GITHUB_OUTPUT"
+
+  # Upstream desktop scripts run directly on the build host. Keep the cache
+  # credential on a fresh runner and outside the release concurrency group.
+  cache-darwin:
+    needs: publish
+    if: needs.publish.outputs.revision != ''
+    runs-on: macos-26
+    timeout-minutes: 90
+    continue-on-error: true
+    concurrency:
+      group: nightly-macos-cache
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.publish.outputs.revision }}
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            accept-flake-config = true
+            fallback = true
+
+      - name: Resolve published Mac cache paths
+        run: |
+          set -euo pipefail
+          bash scripts/install-cachix.sh
+          echo "$HOME/.nix-profile/bin" >>"$GITHUB_PATH"
+          nix build --no-link --no-update-lock-file --print-out-paths .#logseq .#logseq-cli \
+            >"$RUNNER_TEMP/mac-packages"
+          nix build --no-link --no-update-lock-file --print-out-paths .#logseq-cli.opamClosure \
+            >"$RUNNER_TEMP/mac-closure"
+
+      - name: Push Mac packages and pin the opam closure
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          closure="$(cat "$RUNNER_TEMP/mac-closure")"
+          cachix push nix-logseq-git-flake <"$RUNNER_TEMP/mac-packages"
+          cachix push nix-logseq-git-flake "$closure"
+          cachix pin nix-logseq-git-flake logseq-cli-opam-closure-aarch64-darwin \
+            "$closure" --keep-revisions 3
+
+  report-failure:
+    if: ${{ always() && github.event_name == 'schedule' && (needs.build.result != 'success' || needs.publish.result != 'success') }}
+    needs:
+      - build
+      - publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Create or update failure issue
+        uses: ./.github/actions/report-nightly-status
+        with:
+          mode: failure
+          issue-title: macOS nightly build automation failing
+          issue-marker: <!-- nightly-macos-build-failure -->
+          workflow-label: macOS nightly build workflow
+          failure-summary: build=${{ needs.build.result }}, publish=${{ needs.publish.result }}
+
+  report-recovery:
+    if: ${{ always() && github.event_name == 'schedule' && needs.build.result == 'success' && needs.publish.result == 'success' }}
+    needs:
+      - build
+      - publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Close failure issue after recovery
+        uses: ./.github/actions/report-nightly-status
+        with:
+          mode: recovery
+          issue-title: macOS nightly build automation failing
+          issue-marker: <!-- nightly-macos-build-failure -->
+          workflow-label: macOS nightly build workflow
