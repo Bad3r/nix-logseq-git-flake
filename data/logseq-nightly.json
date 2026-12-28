@@ -1,19 +1,19 @@
 {
-  "tag": "nightly-20261226",
-  "publishedAt": "2026-12-27T03:30:36Z",
+  "tag": "nightly-20261228",
+  "publishedAt": "2026-12-28T10:49:06Z",
   "assets": {
     "x86_64-linux": {
-      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261226/logseq-linux-x64-2.0.4-alpha%2Bnightly.20261226.tar.gz",
-      "sha256": "sha256-O1eESh2gmy0GfaTc06EifzXT1wt9VRmCpXcD/mwUrIs="
+      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261228/logseq-linux-x64-2.0.4-alpha%2Bnightly.20261228.tar.gz",
+      "sha256": "sha256-9RLdqNkvJ7cZUxQmOk6rjkKw3YHDqvgVPDWjq5qMBXs="
     },
     "aarch64-linux": {
-      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261226/logseq-linux-arm64-2.0.4-alpha%2Bnightly.20261226.tar.gz",
-      "sha256": "sha256-UKKYL/yhorpUDLHdTSMBW8nkvzyp80Le/RIfk8vhoXc="
+      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261228/logseq-linux-arm64-2.0.4-alpha%2Bnightly.20261228.tar.gz",
+      "sha256": "sha256-G2A0FC8LiE/S1U+LGh9JkDBZSFqY2jE/oFPm7SDKAGY="
     }
   },
-  "logseqRev": "637288608264a4dcbea33530b8094e57f721fcb7",
-  "logseqVersion": "2.0.4-alpha+nightly.20261226",
-  "cliSrcHash": "sha256-o0jgQhH+aE7Ufq2ApFT4vKn9qAtSkFqs1waMfi04PuQ=",
+  "logseqRev": "afc15c674e3b2f52ccd53c3014f44159f0d35a16",
+  "logseqVersion": "2.0.4-alpha+nightly.20261228",
+  "cliSrcHash": "sha256-siX26zxkWd8ko5Y1xPbcWhh315DOV/RhSCl+z6AvmTU=",
   "cliOpamPinOverrides": [
     {
       "from": "git+https://github.com/logseq/melange-edn.git#main",
@@ -32,11 +32,11 @@
       "to": "git+https://github.com/rcmerci/humanize.git#747879af704dff4dd1897bc0f9a53a361071371c"
     }
   ],
-  "cliOpamDefsRev": "637288608264a4dcbea33530b8094e57f721fcb7",
+  "cliOpamDefsRev": "afc15c674e3b2f52ccd53c3014f44159f0d35a16",
   "cliPnpmDepsHash": "sha256-6V2jTXdDaEYUyktYlQGKh9swWhsAOFXoKDXTJcEOx8g=",
   "cliBundlePnpmDepsHash": "sha256-EWSyhc/6oJGMqz1vcfspJiOuQSzqTRS3Oyy/Fpg7Jrk=",
   "cliCljDepsHash": "sha256-GmbIc6UKPM9ekCu2Kp8EzHRO3jKq0XPdxaI17WRrqJY=",
-  "cliVersion": "2.0.4-alpha+nightly.20261226",
+  "cliVersion": "2.0.4-alpha+nightly.20261228",
   "toolchain": {
     "node": "24",
     "pnpm": "10.33.0",
