@@ -1,14 +1,14 @@
 {
-  "tag": "nightly-20261228",
-  "publishedAt": "2026-12-28T10:49:06Z",
+  "tag": "nightly-20261228-52288655520-1",
+  "publishedAt": "2026-12-28T12:01:12Z",
   "assets": {
     "x86_64-linux": {
-      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261228/logseq-linux-x64-2.0.4-alpha%2Bnightly.20261228.tar.gz",
-      "sha256": "sha256-9RLdqNkvJ7cZUxQmOk6rjkKw3YHDqvgVPDWjq5qMBXs="
+      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261228-52288655520-1/logseq-linux-x64-2.0.4-alpha%2Bnightly.20261228.tar.gz",
+      "sha256": "sha256-NiTrhKMi+lqKihg3OA9alaQESpEDJ1i8bGntTdU62s4="
     },
     "aarch64-linux": {
-      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261228/logseq-linux-arm64-2.0.4-alpha%2Bnightly.20261228.tar.gz",
-      "sha256": "sha256-G2A0FC8LiE/S1U+LGh9JkDBZSFqY2jE/oFPm7SDKAGY="
+      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261228-52288655520-1/logseq-linux-arm64-2.0.4-alpha%2Bnightly.20261228.tar.gz",
+      "sha256": "sha256-EmhMEczilf+tgnc3GeksPlpzp8mh7w/0z7EtD8SBvjA="
     }
   },
   "logseqRev": "afc15c674e3b2f52ccd53c3014f44159f0d35a16",
