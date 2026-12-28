@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Compute manifest hashes and materialize the CLI solve for the selected platform.
-# The default updates the Linux nightly. --pr-linux and --pr-darwin omit patches.
+# The default updates the Linux nightly. --pr-linux and --pr-darwin keep only
+# cli: true patches that apply cleanly to LOGSEQ_REV.
 #
 # Required environment variables:
 #   LOGSEQ_REV                  - upstream commit SHA
@@ -20,9 +21,14 @@ MANIFEST="data/logseq-nightly.json"
 TOOLCHAIN_MANIFEST="$MANIFEST"
 OPAM_SOLVE="modules/_packages/logseq-cli/opam-defs.json"
 OPAM_BASE_SYSTEM=x86_64-linux
+PR_MODE=false
 case "${1:-}" in
-"" | --pr-linux) ;;
+"") ;;
+--pr-linux)
+  PR_MODE=true
+  ;;
 --pr-darwin)
+  PR_MODE=true
   MANIFEST="data/darwin/logseq-nightly.json"
   OPAM_SOLVE="data/darwin/opam-defs.json"
   OPAM_BASE_SYSTEM=aarch64-darwin
@@ -184,7 +190,12 @@ TOOLCHAIN="$(jq -c --arg ocaml "$OCAML_VERSION" '.ocaml = $ocaml' <<<"$TOOLCHAIN
 # `&& basename`) keeps the loop status zero when patches/ is empty; otherwise
 # pipefail would propagate the failed `[ -e ]` test and abort the script.
 PATCHES_JSON="[]"
-if [ -z "${1:-}" ]; then
+CLI_PATCH_CANDIDATES=""
+if [ "$PR_MODE" = true ]; then
+  # Capture before Phase 4 overwrites data/logseq-nightly.json in --pr-linux mode.
+  jq -e '.patches | type == "array"' data/logseq-nightly.json >/dev/null
+  CLI_PATCH_CANDIDATES="$(jq -r '.patches[] | select(.cli) | .file' data/logseq-nightly.json)"
+else
   OLD_PATCHES="$(jq -c '.patches // []' "$MANIFEST")"
   PATCHES_JSON="$(
     for patch in patches/logseq-*.patch; do
@@ -237,6 +248,50 @@ jq -n \
   }' >"$MANIFEST"
 echo "  Wrote $MANIFEST with placeholder cliPnpmDepsHash, cliBundlePnpmDepsHash, cliCljDepsHash"
 echo "::endgroup::"
+
+# ── Phase 4a: Select applicable cli: true patches in PR mode ────────
+if [ "$PR_MODE" = true ]; then
+  echo "::group::Phase 4a: Select applicable CLI patches"
+  CLI_SRC="$(nix build --no-link --print-out-paths ".#logseq-cli.src")"
+  PATCH_BIN="$(nix build --inputs-from . --no-link --print-out-paths nixpkgs#gnupatch)/bin/patch"
+  PATCH_WORKDIR="$(mktemp -d)"
+  trap 'rm -rf -- "$OPAM_TMP" "$PATCH_WORKDIR"' EXIT
+  cp -R "$CLI_SRC/." "$PATCH_WORKDIR/"
+  chmod -R u+w "$PATCH_WORKDIR"
+  repo_root="$PWD"
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    [[ $file =~ ^logseq-[A-Za-z0-9._-]+\.patch$ ]] || continue
+    [ -f "patches/$file" ] || continue
+    patch_path="${repo_root}/patches/${file}"
+    if (cd "$PATCH_WORKDIR" && "$PATCH_BIN" -p1 --batch --forward --dry-run <"$patch_path" >/dev/null 2>&1); then
+      (cd "$PATCH_WORKDIR" && "$PATCH_BIN" -p1 --batch --forward <"$patch_path" >/dev/null)
+      PATCHES_JSON="$(jq -c --arg file "$file" '. + [{ file: $file, cli: true }]' <<<"$PATCHES_JSON")"
+      echo "  keeping CLI patch: $file"
+    else
+      echo "::warning::Skipping CLI patch ${file} because it does not apply cleanly to ${LOGSEQ_REV}" >&2
+    fi
+  done <<<"$CLI_PATCH_CANDIDATES"
+  if [ "$OPAM_BASE_SYSTEM" = aarch64-darwin ]; then
+    mkdir -p data/darwin/patches
+    selected_files="$(jq -r '.[].file' <<<"$PATCHES_JSON")"
+    for existing in data/darwin/patches/logseq-*.patch; do
+      [ -e "$existing" ] || continue
+      if ! grep -qxF "${existing##*/}" <<<"$selected_files"; then
+        rm -f "$existing"
+      fi
+    done
+    while IFS= read -r file; do
+      [ -n "$file" ] || continue
+      cp "patches/$file" "data/darwin/patches/$file"
+    done <<<"$selected_files"
+    git add -N -- data/darwin/patches/ 2>/dev/null || true
+  fi
+  jq --argjson patches "$PATCHES_JSON" '.patches = $patches' "$MANIFEST" >"${MANIFEST}.tmp"
+  mv "${MANIFEST}.tmp" "$MANIFEST"
+  echo "  patches=$PATCHES_JSON"
+  echo "::endgroup::"
+fi
 
 # ── Phase 4b: Materialize the logseq-cli opam solve ─────────────────
 # opam-deps.nix reads opam-defs.json instead of solving through

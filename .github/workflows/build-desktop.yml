@@ -187,6 +187,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.resolve-revision.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v6
         with:
@@ -296,8 +297,11 @@ jobs:
           connect_cache() {
             local cache="$GITHUB_WORKSPACE/.desktop-cache/$1" target="$2"
             mkdir -p "$cache" "$(dirname "$target")"
-            if [ -d "$target" ]; then
-              cp -Rn "$target/." "$cache/"
+            if [ -L "$target" ]; then
+              rm -f "$target"
+            elif [ -d "$target" ]; then
+              rsync -a --ignore-existing "$target/" "$cache/"
+              rm -rf "$RUNNER_TEMP/preinstalled-$1"
               mv "$target" "$RUNNER_TEMP/preinstalled-$1"
             fi
             ln -s "$cache" "$target"
@@ -736,6 +740,7 @@ jobs:
           path: |
             data/darwin/logseq-nightly.json
             data/darwin/opam-defs.json
+            data/darwin/patches/logseq-*.patch
           if-no-files-found: error
 
       - name: Validate Mac desktop and CLI together
@@ -820,6 +825,7 @@ jobs:
         working-directory: logseq-src
         env:
           LOGSEQ_REV: ${{ needs.resolve-revision.outputs.rev }}
+          LOGSEQ_FETCH_REF: ${{ needs.resolve-revision.outputs.rev }}
           UPSTREAM_REPO_URL: https://github.com/${{ needs.resolve-revision.outputs.repo }}
           MANIFEST_PATH: ${{ github.workspace }}/data/${{ inputs.darwin_nightly && 'darwin/' || '' }}logseq-nightly.json
           OUTPUT_PATH: ${{ github.workspace }}/out/release-notes.md

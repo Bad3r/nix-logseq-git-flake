@@ -29,7 +29,7 @@ setup() {
   mkdir -p -- "$fixture"
   GIT_CONFIG_GLOBAL="$fixture/gitconfig"
   git init --bare -q -b main "$fixture/remote"
-  git config --global "url.$fixture/remote.insteadOf" 'https://x-access-token:test-only@github.com/fixture/repo.git'
+  git config --global "url.$fixture/remote.insteadOf" 'https://github.com/fixture/repo.git'
   git init -q -b main "$fixture/candidate"
   cd -- "$fixture/candidate"
   git remote add origin "$fixture/remote"
@@ -152,4 +152,75 @@ for platform in linux darwin; do
   test "$(tail -n 1 "$fixture/status")" = "repos/fixture/repo/statuses/$(remote_git rev-parse main)"
   expect_ref_cleanup
 done
+
+setup check-darwin-allows-linux-update
+write_commit "$fixture/other" "$linux_manifest" new
+git -C "$fixture/other" push -q origin HEAD:refs/heads/main
+bash "$script" --check darwin >"$fixture/result" 2>&1 || {
+  cat "$fixture/result" >&2
+  exit 1
+}
+test ! -e "$fixture/status"
+expect_ref_cleanup
+
+for changed_input in flake.lock flake.nix; do
+  setup "check-darwin-rejects-$changed_input"
+  write_commit "$fixture/other" "$changed_input" B
+  git -C "$fixture/other" push -q origin HEAD:refs/heads/main
+  if bash "$script" --check darwin >"$fixture/result" 2>&1; then
+    echo "Unexpected --check darwin success for $changed_input drift" >&2
+    exit 1
+  fi
+  grep -F -- "$changed_input" "$fixture/result" >/dev/null || {
+    cat "$fixture/result" >&2
+    exit 1
+  }
+  test ! -e "$fixture/status"
+  expect_ref_cleanup
+done
+
+setup check-linux-rejects-flake-nix
+write_commit "$fixture/other" flake.nix B
+git -C "$fixture/other" push -q origin HEAD:refs/heads/main
+if bash "$script" --check linux >"$fixture/result" 2>&1; then
+  echo "Unexpected --check linux success for flake.nix drift" >&2
+  exit 1
+fi
+grep -F -- flake.nix "$fixture/result" >/dev/null || {
+  cat "$fixture/result" >&2
+  exit 1
+}
+test ! -e "$fixture/status"
+expect_ref_cleanup
+
+setup remote-error-redacts-token
+git config --global --remove-section "url.$fixture/remote"
+git config --global "url.$fixture/missing-remote.insteadOf" 'https://github.com/fixture/repo.git'
+if bash "$script" --check linux >"$fixture/result" 2>&1; then
+  echo "Unexpected success against missing remote" >&2
+  exit 1
+fi
+encoded_auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\r\n')"
+if grep -F -- "$GH_TOKEN" "$fixture/result" >/dev/null ||
+  grep -F -- "$encoded_auth" "$fixture/result" >/dev/null; then
+  echo "GH_TOKEN leaked into failure output" >&2
+  exit 1
+fi
+
+setup staging-lease-preserves-foreign-ref
+write_commit . "$linux_manifest" new
+write_commit "$fixture/other" flake.nix foreign
+foreign_ref="automation/nightly-manifest-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-1"
+foreign_sha="$(git -C "$fixture/other" rev-parse HEAD)"
+git -C "$fixture/other" push -q origin "HEAD:refs/heads/${foreign_ref}"
+if bash "$script" linux >"$fixture/result" 2>&1; then
+  echo "Unexpected publication over existing staging ref" >&2
+  exit 1
+fi
+grep -Eq 'non-fast-forward|fetch first' "$fixture/result" || {
+  cat "$fixture/result" >&2
+  exit 1
+}
+test "$(remote_git rev-parse "refs/heads/${foreign_ref}")" = "$foreign_sha"
+test "$(remote_git rev-parse refs/heads/main)" = "$GITHUB_SHA"
 echo 'Nightly publication rejected invalid commits and stale validation and preserved both concurrent snapshots'

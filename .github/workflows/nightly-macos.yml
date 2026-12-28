@@ -85,6 +85,11 @@ jobs:
             -m "Validation: native macOS desktop, runtime assets, CLI help and revision checks."
           echo "ARCHIVE_SHA256=$archive_digest" >>"$GITHUB_ENV"
 
+      - name: Check main did not drift before publishing release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/push-nightly.sh --check darwin
+
       - name: Publish separate Mac release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -162,3 +167,52 @@ jobs:
           cachix push nix-logseq-git-flake "$closure"
           cachix pin nix-logseq-git-flake logseq-cli-opam-closure-aarch64-darwin \
             "$closure" --keep-revisions 3
+
+  report-failure:
+    if: ${{ always() && github.event_name == 'schedule' && (needs.build.result != 'success' || needs.publish.result != 'success') }}
+    needs:
+      - build
+      - publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Create or update failure issue
+        uses: ./.github/actions/report-nightly-status
+        with:
+          mode: failure
+          issue-title: macOS nightly build automation failing
+          issue-marker: <!-- nightly-macos-build-failure -->
+          workflow-label: macOS nightly build workflow
+          failure-summary: build=${{ needs.build.result }}, publish=${{ needs.publish.result }}
+
+  report-recovery:
+    if: ${{ always() && github.event_name == 'schedule' && needs.build.result == 'success' && needs.publish.result == 'success' }}
+    needs:
+      - build
+      - publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Close failure issue after recovery
+        uses: ./.github/actions/report-nightly-status
+        with:
+          mode: recovery
+          issue-title: macOS nightly build automation failing
+          issue-marker: <!-- nightly-macos-build-failure -->
+          workflow-label: macOS nightly build workflow
