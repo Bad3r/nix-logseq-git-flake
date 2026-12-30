@@ -1,15 +1,15 @@
 {
-  "tag": "nightly-20261226",
-  "publishedAt": "2026-12-27T03:30:36Z",
+  "tag": "nightly-macos-20261230-52712813883-1",
+  "publishedAt": "2026-12-30T08:53:58Z",
   "assets": {
     "aarch64-darwin": {
-      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20261226/logseq-darwin-arm64-2.0.4-alpha%2Bnightly.20261227.tar.gz",
-      "sha256": "sha256-WHMVdCQwKLEzoX/fdNEkdL7hj9T7DPt4CfmDo0tYZBM="
+      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-macos-20261230-52712813883-1/logseq-darwin-arm64-2.0.4-alpha%2Bnightly.20261230.tar.gz",
+      "sha256": "sha256-mbmq+tfRvPzZcY4FBR9GUvA3WJYaTb1MBZ7TtCqWpz4="
     }
   },
-  "logseqRev": "637288608264a4dcbea33530b8094e57f721fcb7",
-  "logseqVersion": "2.0.4-alpha+nightly.20261226",
-  "cliSrcHash": "sha256-o0jgQhH+aE7Ufq2ApFT4vKn9qAtSkFqs1waMfi04PuQ=",
+  "logseqRev": "da145f0ab6bd1383577f0e9474da1ac92de892b1",
+  "logseqVersion": "2.0.4-alpha+nightly.20261230",
+  "cliSrcHash": "sha256-Jx1cxEcefZM70asYnstRF+dd/wTQzcaR/W/1JUBPfzs=",
   "cliOpamPinOverrides": [
     {
       "from": "git+https://github.com/logseq/melange-edn.git#main",
@@ -28,11 +28,11 @@
       "to": "git+https://github.com/rcmerci/humanize.git#747879af704dff4dd1897bc0f9a53a361071371c"
     }
   ],
-  "cliOpamDefsRev": "637288608264a4dcbea33530b8094e57f721fcb7",
+  "cliOpamDefsRev": "da145f0ab6bd1383577f0e9474da1ac92de892b1",
   "cliPnpmDepsHash": "sha256-6V2jTXdDaEYUyktYlQGKh9swWhsAOFXoKDXTJcEOx8g=",
   "cliBundlePnpmDepsHash": "sha256-EWSyhc/6oJGMqz1vcfspJiOuQSzqTRS3Oyy/Fpg7Jrk=",
   "cliCljDepsHash": "sha256-GmbIc6UKPM9ekCu2Kp8EzHRO3jKq0XPdxaI17WRrqJY=",
-  "cliVersion": "2.0.4-alpha+nightly.20261226",
+  "cliVersion": "2.0.4-alpha+nightly.20261230",
   "toolchain": {
     "node": "24",
     "pnpm": "10.33.0",
