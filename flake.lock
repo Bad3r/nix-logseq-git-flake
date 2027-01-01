@@ -164,11 +164,11 @@
         "systems": "systems"
       },
       "locked": {
-        "lastModified": 1798697948,
-        "narHash": "sha256-rmWZPGXsIy8/UiHRmNgOLQLVnRTBUe2LmKOaY83mMso=",
+        "lastModified": 1798802897,
+        "narHash": "sha256-7z9coUnz+0IKjIRuSzHedl+ik9IoAcrLFNrpMFSOkAs=",
         "owner": "Bad3r",
         "repo": "llm-agents.nix",
-        "rev": "11cb8073b7e582acd3786f398d71aa042f1ef6a6",
+        "rev": "6a6d1057bb2566c96006cea7ae3294ebbba735cd",
         "type": "github"
       },
       "original": {
@@ -322,11 +322,11 @@
     "opam-repository": {
       "flake": false,
       "locked": {
-        "lastModified": 1798671953,
-        "narHash": "sha256-5LImU7cWAtCWbrwebjpmpkSn1n4qeteaoGvt/ObZt3M=",
+        "lastModified": 1798794980,
+        "narHash": "sha256-jPN+w9Ym7oIf6ZjrS+i6G9xycYRIp9EKWU2vtXWLKhs=",
         "owner": "ocaml",
         "repo": "opam-repository",
-        "rev": "d58a811a1fc86ed0f8039aeefd42c8c01a3c96c8",
+        "rev": "82f9e246bf462d353a0e763e767dbd90befe3aa5",
         "type": "github"
       },
       "original": {
