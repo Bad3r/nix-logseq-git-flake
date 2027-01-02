@@ -1,14 +1,14 @@
 {
-  "tag": "nightly-macos-20270101-53115664494-1",
-  "publishedAt": "2027-01-01T09:03:46Z",
+  "tag": "nightly-macos-20270102-53272105799-1",
+  "publishedAt": "2027-01-02T08:45:11Z",
   "assets": {
     "aarch64-darwin": {
-      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-macos-20270101-53115664494-1/logseq-darwin-arm64-2.0.4-alpha%2Bnightly.20270101.tar.gz",
-      "sha256": "sha256-GXe3iqHpldayt2rK6dwlcvcoolfFv6ANKtMskh6Uvcg="
+      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-macos-20270102-53272105799-1/logseq-darwin-arm64-2.0.4-alpha%2Bnightly.20270102.tar.gz",
+      "sha256": "sha256-7QPvxxv1a14TWn5+tSTvuT1abSfiIcP6cNc/kmYnRb0="
     }
   },
   "logseqRev": "a67d01690e0bb90628779d5eed269f8ccf2fe657",
-  "logseqVersion": "2.0.4-alpha+nightly.20270101",
+  "logseqVersion": "2.0.4-alpha+nightly.20270102",
   "cliSrcHash": "sha256-jx8nRHAAYbMKtVuUs4FmZ/CnsUf/5zbBXN/ZYKqV2Ck=",
   "cliOpamPinOverrides": [
     {
@@ -32,7 +32,7 @@
   "cliPnpmDepsHash": "sha256-6V2jTXdDaEYUyktYlQGKh9swWhsAOFXoKDXTJcEOx8g=",
   "cliBundlePnpmDepsHash": "sha256-EWSyhc/6oJGMqz1vcfspJiOuQSzqTRS3Oyy/Fpg7Jrk=",
   "cliCljDepsHash": "sha256-GmbIc6UKPM9ekCu2Kp8EzHRO3jKq0XPdxaI17WRrqJY=",
-  "cliVersion": "2.0.4-alpha+nightly.20270101",
+  "cliVersion": "2.0.4-alpha+nightly.20270102",
   "toolchain": {
     "node": "24",
     "pnpm": "10.33.0",
