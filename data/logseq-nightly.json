@@ -1,18 +1,18 @@
 {
-  "tag": "nightly-20270101",
-  "publishedAt": "2027-01-01T11:35:17Z",
+  "tag": "nightly-20270102",
+  "publishedAt": "2027-01-02T10:45:32Z",
   "assets": {
     "x86_64-linux": {
-      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20270101/logseq-linux-x64-2.0.4-alpha%2Bnightly.20270101.tar.gz",
-      "sha256": "sha256-J6it2IVpP2RTfEBHHMxPwGsOfRo009cWDXcC/p5LKC0="
+      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20270102/logseq-linux-x64-2.0.4-alpha%2Bnightly.20270102.tar.gz",
+      "sha256": "sha256-06Nr3kEJf7AQHhLs/C2Z3DUeBj0A2hD8bV6rjYp56IU="
     },
     "aarch64-linux": {
-      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20270101/logseq-linux-arm64-2.0.4-alpha%2Bnightly.20270101.tar.gz",
-      "sha256": "sha256-PXg4kw38wBiPQBMkjQT4q3umUb/d5NQkCeZCN7gzxQk="
+      "url": "https://github.com/Bad3r/nix-logseq-git-flake/releases/download/nightly-20270102/logseq-linux-arm64-2.0.4-alpha%2Bnightly.20270102.tar.gz",
+      "sha256": "sha256-GCOOYjcLwzG+rU88Lynq5+n2gP+i8Ii6AnhVmGLpdAs="
     }
   },
   "logseqRev": "a67d01690e0bb90628779d5eed269f8ccf2fe657",
-  "logseqVersion": "2.0.4-alpha+nightly.20270101",
+  "logseqVersion": "2.0.4-alpha+nightly.20270102",
   "cliSrcHash": "sha256-jx8nRHAAYbMKtVuUs4FmZ/CnsUf/5zbBXN/ZYKqV2Ck=",
   "cliOpamPinOverrides": [
     {
@@ -36,7 +36,7 @@
   "cliPnpmDepsHash": "sha256-6V2jTXdDaEYUyktYlQGKh9swWhsAOFXoKDXTJcEOx8g=",
   "cliBundlePnpmDepsHash": "sha256-EWSyhc/6oJGMqz1vcfspJiOuQSzqTRS3Oyy/Fpg7Jrk=",
   "cliCljDepsHash": "sha256-GmbIc6UKPM9ekCu2Kp8EzHRO3jKq0XPdxaI17WRrqJY=",
-  "cliVersion": "2.0.4-alpha+nightly.20270101",
+  "cliVersion": "2.0.4-alpha+nightly.20270102",
   "toolchain": {
     "node": "24",
     "pnpm": "10.33.0",
